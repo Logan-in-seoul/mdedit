@@ -282,8 +282,11 @@ export function FlatList({ onSelect, selected }: Props) {
     const byPath = new Map(baseFiles.map((f) => [f.path, f]));
     const starredByPath = new Map(starredFiles.map((f) => [f.path, f]));
     return starredPaths
-      .map((p) => byPath.get(p) ?? starredByPath.get(p))
-      .filter((f): f is FileEntry => f != null);
+      .map((p) => {
+        const base = byPath.get(p) ?? starredByPath.get(p);
+        return base && { ...base, until: starredByPath.get(p)?.until };
+      })
+      .filter((f): f is NonNullable<typeof f> => f != null);
   }, [baseFiles, starredPaths, starredFiles]);
 
   // wiki-suggest 모드: [[ 이후 입력으로 파일 필터링
@@ -309,7 +312,10 @@ export function FlatList({ onSelect, selected }: Props) {
       <div
         key={`${pinned ? "pin:" : ""}${f.path}`}
         className={`flatlist-row ${f.path === selected ? "selected" : ""}`}
-        onClick={() => onSelect(f.path)}
+        onClick={() => {
+          api.usage(f.path, pinned ? "pinned" : libraryActive ? "library" : "all");
+          onSelect(f.path);
+        }}
         title={f.path}
       >
         <div className="flatlist-name">
@@ -317,7 +323,13 @@ export function FlatList({ onSelect, selected }: Props) {
           {f.title || f.name}
         </div>
         <div className="flatlist-meta">
-          <span className="flatlist-time">{formatRelative(f.mtime)}</span>
+          <span
+            className="flatlist-time"
+            title={pinned && f.until ? "표시한 날짜가 지나면 고정에서 빠집니다. 별을 다시 누르면 계속 남습니다" : undefined}
+          >
+            {formatRelative(f.mtime)}
+            {pinned && f.until ? ` · ${f.until.slice(5).replace("-", "/")}까지` : ""}
+          </span>
           <span className="flatlist-path">
             {f.path.replace(/^[^:]+:\/\//, "").replace(/\/[^/]*$/, "")}
           </span>
@@ -347,7 +359,7 @@ export function FlatList({ onSelect, selected }: Props) {
           aria-selected={view === "library"}
           className={view === "library" ? "active" : ""}
           onClick={() => switchView("library")}
-          title="대본, 조사, 학습. frontmatter 의 type: 이 먼저이고, 없으면 파일 이름으로 고릅니다"
+          title="작전서, 대본, 조사, 학습. frontmatter 의 type: 이 먼저이고, 없으면 파일 이름으로 고릅니다"
         >
           자료함{libraryFiles ? ` ${libraryFiles.length}` : ""}
         </button>
@@ -458,7 +470,10 @@ export function FlatList({ onSelect, selected }: Props) {
             <div
               key={`${hit.path}:${hit.line}:${i}`}
               className={`flatlist-row ${hit.path === selected ? "selected" : ""}`}
-              onClick={() => onSelect(hit.path, hit.line)}
+              onClick={() => {
+                api.usage(hit.path, "search");
+                onSelect(hit.path, hit.line);
+              }}
               title={hit.path}
             >
               <div className="flatlist-name">{hit.name}</div>

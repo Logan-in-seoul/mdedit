@@ -41,3 +41,12 @@ def test_generated_and_harness_paths_excluded():
     assert excluded(".claude/logs/kdc-autofix/20261104-발언대본.md")
     assert excluded("workspace/cms/tools/prd-pipeline/out/meeting-brief.md")
     assert not excluded("workspace/cms/docs/0-★-2026-11-04-조건부쿠폰-연동협의-대본.md")
+
+
+def test_working_material_excluded():
+    from app import libtype
+    for rel in ("workspace/hq/briefs/mdstar.md", "workspace/hq/recon/x-1209.md",
+                "workspace/hq/briefs/standby/brief-a.md"):
+        assert libtype.excluded(rel), rel
+    assert not libtype.excluded("workspace/hq/briefs/regionstudy/12-01-학습자료.md")
+    assert libtype.classify("workspace/cms/meeting/2026-12-09-리뷰전략-작전서.md") == "작전서"

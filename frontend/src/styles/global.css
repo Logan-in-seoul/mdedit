@@ -958,6 +958,10 @@ hr {
 }
 
 /* ============ 별표 고정 ============ */
+.flatlist-time {
+  white-space: nowrap;
+}
+
 
 .flatlist-section-label {
   font-size: 10px;

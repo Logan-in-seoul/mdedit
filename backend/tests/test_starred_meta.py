@@ -35,7 +35,7 @@ def meta_vault(tmp_path: Path) -> AppConfig:
 
 @pytest.fixture
 def client(meta_vault: AppConfig) -> TestClient:
-    return TestClient(app)
+    return TestClient(app, headers={"origin": "http://localhost:8787"})  # 사람이 누른 별표
 
 
 def test_starred_response_includes_files_metadata(client: TestClient) -> None:

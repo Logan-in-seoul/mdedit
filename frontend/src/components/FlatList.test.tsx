@@ -9,6 +9,7 @@ vi.mock("../lib/api", () => ({
     star: vi.fn(),
     unstar: vi.fn(),
     search: vi.fn(),
+    usage: vi.fn(),
   },
 }));
 
