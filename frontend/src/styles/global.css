@@ -962,6 +962,9 @@ hr {
   white-space: nowrap;
 }
 
+.flatlist-dropped > summary {
+  cursor: pointer;
+}
 
 .flatlist-section-label {
   font-size: 10px;

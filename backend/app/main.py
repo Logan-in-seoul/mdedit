@@ -185,25 +185,27 @@ def _star_actor(request: Request) -> str:
     return "ui" if headers.get("sec-fetch-site") or headers.get("origin") else "agent"
 
 
-def _read_text(path: str) -> str:
-    """frontmatter 를 포함한 원문. 못 읽으면 빈 문자열."""
+def _read_text(path: str) -> str | None:
+    """frontmatter 를 포함한 원문. 못 읽으면 None."""
     try:
         return resolve_virtual_path(path, get_config()).read_text(encoding="utf-8")
     except (FileNotFoundInVault, OSError, UnicodeError):
-        return ""
+        return None
 
 
 @app.get("/api/starred")
 def starred_list() -> dict:
     """별표 경로 목록 (최근 별표 순). files는 고정 섹션 렌더용 메타데이터 동봉.
 
-    일정이 지난 스크립트 별표는 이때 뗀다.
+    일정이 지난 스크립트 별표는 이때 떼고, 최근 30일 안에 뗀 것은 expired 로 돌려준다.
+    PUT 으로 다시 걸면 되돌아온다.
     """
     try:
         until = fts_index.sweep_starred(_read_text)
         return {
             "paths": fts_index.list_starred(),
             "files": [{**f, "until": until.get(f["path"])} for f in fts_index.list_starred_files()],
+            "expired": fts_index.list_expired_files(),
         }
     except RuntimeError:
         raise HTTPException(status_code=503, detail="index not ready")
@@ -217,7 +219,7 @@ def starred_add(request: Request, path: str = Query(...)) -> dict:
         # 바뀌었을 수 있으니 먼저 단건 색인해 자료함에도 바로 보이게 한다.
         on_disk = fts_index.index_single(path, get_config())
         if by == "agent" and on_disk:
-            reason = star_policy.reject_reason(path.split("://", 1)[-1], _read_text(path))
+            reason = star_policy.reject_reason(path.split("://", 1)[-1], _read_text(path) or "")
             if reason:
                 fts_index.log_event(path, "reject", by)
                 raise HTTPException(status_code=422, detail=reason)

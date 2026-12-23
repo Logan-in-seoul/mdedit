@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 
 vi.mock("../lib/api", () => ({
   api: {
@@ -49,6 +49,19 @@ describe("FlatList 별표 목록", () => {
     fireEvent.click(btn);
     expect(mocked.unstar).toHaveBeenCalledWith("vault://beta.md");
     await waitFor(() => expect(screen.queryByText("★ 고정")).toBeNull());
+  });
+
+  it("날짜가 지나 빠진 별표를 따로 보여 주고, 별을 누르면 고정으로 되돌린다", async () => {
+    mocked.starred.mockResolvedValue({ paths: [], files: [], expired: [entry("old")] });
+    render(<FlatList onSelect={() => {}} selected={null} />);
+    await screen.findByText("날짜가 지나 빠진 별표 1");
+    expect(screen.queryByText("★ 고정")).toBeNull();
+    const row = screen.getByText("old").closest(".flatlist-row") as HTMLElement;
+    fireEvent.click(within(row).getByLabelText("별표"));
+    expect(mocked.star).toHaveBeenCalledWith("vault://old.md");
+    await screen.findByText("★ 고정");
+    expect(screen.queryByText(/날짜가 지나 빠진 별표/)).toBeNull();
+    expect(screen.getByText("old")).toBeTruthy();
   });
 
   it("행 클릭은 onSelect로 경로를 전달한다", async () => {

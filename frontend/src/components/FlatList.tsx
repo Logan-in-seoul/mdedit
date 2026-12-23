@@ -58,6 +58,8 @@ export function FlatList({ onSelect, selected }: Props) {
   const [starredPaths, setStarredPaths] = useState<string[]>([]);
   // 별표 파일 메타데이터 — 최근 목록(files) 밖의 오래된 별표도 고정 섹션에 그린다
   const [starredFiles, setStarredFiles] = useState<FileEntry[]>([]);
+  // 날짜가 지나 저절로 빠진 별표 (최근 30일). 별을 누르면 되돌아온다.
+  const [expiredFiles, setExpiredFiles] = useState<FileEntry[]>([]);
   // 자료함: frontmatter type, 없으면 이름 규칙(backend/app/libtype.py)으로 고른 대본·조사·학습. 중간 작업 .md 와 가른다.
   const [libraryFiles, setLibraryFiles] = useState<FileEntry[] | null>(null);
   const [view, setView] = useState<"library" | "all">(() => {
@@ -88,6 +90,7 @@ export function FlatList({ onSelect, selected }: Props) {
         .then((r) => {
           setStarredPaths(r.paths);
           setStarredFiles(r.files ?? []);
+          setExpiredFiles(r.expired ?? []);
         })
         .catch(() => {});
     };
@@ -126,12 +129,17 @@ export function FlatList({ onSelect, selected }: Props) {
     setStarredPaths((prev) =>
       isStarred ? prev.filter((p) => p !== path) : [path, ...prev],
     );
+    // 사람이 누른 별표에는 마지막 날이 없다
+    setStarredFiles((prev) => prev.map((f) => (f.path === path ? { ...f, until: null } : f)));
+    // 직접 뗀 별표는 저절로 빠진 목록에 두지 않는다
+    if (isStarred) setExpiredFiles((prev) => prev.filter((f) => f.path !== path));
     (isStarred ? api.unstar(path) : api.star(path)).catch(() => {
       api
         .starred()
         .then((r) => {
           setStarredPaths(r.paths);
           setStarredFiles(r.files ?? []);
+          setExpiredFiles(r.expired ?? []);
         })
         .catch(() => {});
     });
@@ -280,14 +288,19 @@ export function FlatList({ onSelect, selected }: Props) {
   const pinnedFiles = useMemo(() => {
     if (!baseFiles) return [];
     const byPath = new Map(baseFiles.map((f) => [f.path, f]));
-    const starredByPath = new Map(starredFiles.map((f) => [f.path, f]));
+    const starredByPath = new Map([...expiredFiles, ...starredFiles].map((f) => [f.path, f]));
     return starredPaths
       .map((p) => {
         const base = byPath.get(p) ?? starredByPath.get(p);
         return base && { ...base, until: starredByPath.get(p)?.until };
       })
       .filter((f): f is NonNullable<typeof f> => f != null);
-  }, [baseFiles, starredPaths, starredFiles]);
+  }, [baseFiles, starredPaths, starredFiles, expiredFiles]);
+
+  const droppedFiles = useMemo(
+    () => expiredFiles.filter((f) => !starredSet.has(f.path)),
+    [expiredFiles, starredSet],
+  );
 
   // wiki-suggest 모드: [[ 이후 입력으로 파일 필터링
   const wikiSuggestFiles = useMemo(() => {
@@ -325,7 +338,7 @@ export function FlatList({ onSelect, selected }: Props) {
         <div className="flatlist-meta">
           <span
             className="flatlist-time"
-            title={pinned && f.until ? "표시한 날짜가 지나면 고정에서 빠집니다. 별을 다시 누르면 계속 남습니다" : undefined}
+            title={pinned && f.until ? "표시한 날짜가 지나면 고정에서 빠집니다. 별을 껐다 켜면 계속 남습니다" : undefined}
           >
             {formatRelative(f.mtime)}
             {pinned && f.until ? ` · ${f.until.slice(5).replace("-", "/")}까지` : ""}
@@ -494,10 +507,21 @@ export function FlatList({ onSelect, selected }: Props) {
       ) : (
         <div className="flatlist-items">
           {/* 고정 섹션: 필터 없을 때만. 필터/검색 중엔 결과를 가리지 않는다. */}
-          {!filter.trim() && pinnedFiles.length > 0 && (
+          {!filter.trim() && (pinnedFiles.length > 0 || droppedFiles.length > 0) && (
             <>
-              <div className="flatlist-section-label">★ 고정</div>
+              {pinnedFiles.length > 0 && <div className="flatlist-section-label">★ 고정</div>}
               {pinnedFiles.map((f) => renderFileRow(f, true))}
+              {droppedFiles.length > 0 && (
+                <details className="flatlist-dropped">
+                  <summary
+                    className="flatlist-section-label"
+                    title="날짜가 지나 고정에서 빠진 문서입니다. 별을 누르면 되돌아옵니다"
+                  >
+                    날짜가 지나 빠진 별표 {droppedFiles.length}
+                  </summary>
+                  {droppedFiles.map((f) => renderFileRow(f, false))}
+                </details>
+              )}
               <div className="flatlist-section-label">{libraryActive ? "자료함" : "전체"}</div>
             </>
           )}

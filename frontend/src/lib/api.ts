@@ -154,7 +154,7 @@ export const api = {
       url: string;
     }>("/api/update-check"),
   starred: () =>
-    json<{ paths: string[]; files?: FileEntry[] }>("/api/starred"),
+    json<{ paths: string[]; files?: FileEntry[]; expired?: FileEntry[] }>("/api/starred"),
   star: (virtualPath: string) =>
     json<{ ok: boolean }>(
       `/api/starred?path=${encodeURIComponent(virtualPath)}`,

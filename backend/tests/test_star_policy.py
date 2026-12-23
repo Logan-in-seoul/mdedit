@@ -112,4 +112,54 @@ def test_old_database_gets_actor_column(tmp_path: Path):
     db.commit()
     db.close()
     fts_index.init_db(state)
-    assert fts_index.get_db().execute("SELECT by FROM starred").fetchall() == [("agent",)]
+    assert fts_index.get_db().execute("SELECT by FROM starred").fetchall() == [("ui",)]
+    assert fts_index.sweep_starred(lambda _: "") == {}
+    assert fts_index.list_starred() == ["common://a.md"]
+
+
+def test_unlogged_agent_star_is_kept(client: TestClient, tmp_path: Path):
+    """누가 걸었는지 기록이 없는 agent 행은 다시 열 때 사람 것으로 본다. 기록이 있으면 그대로다."""
+    put(client, "talk.md")
+    db = fts_index.get_db()
+    db.execute("INSERT INTO starred (path, starred_at, by) VALUES ('common://plain.md', 1, 'agent')")
+    db.commit()
+    fts_index.init_db(tmp_path / "state")
+    rows = dict(fts_index.get_db().execute("SELECT path, by FROM starred").fetchall())
+    assert rows == {"common://plain.md": "ui", "common://talk.md": "agent"}
+
+
+def test_unreadable_document_keeps_star(client: TestClient, tmp_path: Path):
+    put(client, "talk.md")
+    age(60)
+    (tmp_path / "common" / "talk.md").rename(tmp_path / "moved.md")
+    assert client.get("/api/starred").json()["paths"] == ["common://talk.md"]
+
+
+def test_star_pinned_during_sweep_is_kept(client: TestClient):
+    put(client, "talk.md")
+    age(60)
+
+    def pin_while_reading(path: str) -> str:
+        fts_index.star(path, "ui")
+        return SCR
+
+    fts_index.sweep_starred(pin_while_reading)
+    assert fts_index.list_starred() == ["common://talk.md"]
+    assert "expire" not in actions()
+
+
+def test_expired_star_is_listed_and_restored(client: TestClient):
+    put(client, "talk.md")
+    age(60)
+    body = client.get("/api/starred").json()
+    assert body["paths"] == []
+    assert [f["path"] for f in body["expired"]] == ["common://talk.md"]
+    # 되돌리면 사람 별표가 되어 다시 빠지지 않는다
+    assert put(client, "talk.md", UI) == 200
+    age(60)
+    body = client.get("/api/starred").json()
+    assert body["paths"] == ["common://talk.md"]
+    assert body["expired"] == []
+    # 사람이 직접 뗀 것은 저절로 빠진 목록에 들어가지 않는다
+    client.delete("/api/starred", params={"path": "common://talk.md"}, headers=UI)
+    assert client.get("/api/starred").json()["expired"] == []
