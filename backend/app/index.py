@@ -10,9 +10,10 @@ import re
 import sqlite3
 import threading
 import time
+from datetime import date
 from pathlib import Path
 
-from app import regex_worker
+from app import regex_worker, star_policy
 from app.fs import _extract_title, _is_excluded
 from app.schema import AppConfig, RootConfig, SearchHit, SearchResponse, TagEntry
 from app.tags import extract_tags
@@ -59,7 +60,19 @@ def _init_schema(db: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS links_dst ON links(dst);
         CREATE TABLE IF NOT EXISTS starred (
             path TEXT PRIMARY KEY,
-            starred_at INTEGER NOT NULL
+            starred_at INTEGER NOT NULL,
+            by TEXT NOT NULL DEFAULT 'ui'
+        );
+        CREATE TABLE IF NOT EXISTS star_log (
+            ts INTEGER NOT NULL,
+            path TEXT NOT NULL,
+            action TEXT NOT NULL,
+            by TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS usage_log (
+            ts INTEGER NOT NULL,
+            path TEXT NOT NULL,
+            src TEXT NOT NULL
         );
         """
     )
@@ -86,6 +99,30 @@ def init_db(state_dir: Path) -> None:
     _migrate_tags(_DB)
     _migrate_title(_DB)
     _migrate_trigram(_DB)
+    _migrate_starred_by(_DB)
+
+
+def _migrate_starred_by(db: sqlite3.Connection) -> None:
+    """누가 건 별표인지 남기는 칸.
+
+    이 칸이 생기기 전 별표는 누가 걸었는지 알 수 없다. 사람 것을 잘못 떼지 않게 ui 로 둔다.
+    스크립트가 걸었다는 기록이 없는 agent 행도 같은 까닭으로 ui 로 돌린다.
+    """
+    cols = {row[1] for row in db.execute("PRAGMA table_info(starred)").fetchall()}
+    if "by" not in cols:
+        with _DB_LOCK:
+            db.execute("ALTER TABLE starred ADD COLUMN by TEXT NOT NULL DEFAULT 'ui'")
+            db.commit()
+    with _DB_LOCK:
+        db.execute(
+            """
+            UPDATE starred SET by = 'ui' WHERE by = 'agent' AND NOT EXISTS (
+                SELECT 1 FROM star_log l
+                WHERE l.path = starred.path AND l.action = 'star' AND l.by = 'agent'
+            )
+            """
+        )
+        db.commit()
 
 
 def _migrate_tags(db: sqlite3.Connection) -> None:
@@ -376,27 +413,103 @@ def index_single(virtual: str, config: "AppConfig") -> bool:
     return True
 
 
-def star(path: str) -> bool:
-    """파일에 별표를 단다. files에 없는 경로면 False."""
+def _log_star(db: sqlite3.Connection, path: str, action: str, by: str) -> None:
+    db.execute("INSERT INTO star_log VALUES (?, ?, ?, ?)", (int(time.time()), path, action, by))
+
+
+def star(path: str, by: str = "ui") -> bool:
+    """파일에 별표를 단다. files에 없는 경로면 False. 사람이 건 별표는 ui 로 남는다."""
     db = get_db()
     exists = db.execute("SELECT 1 FROM files WHERE path = ?", (path,)).fetchone()
     if not exists:
         return False
     with _DB_LOCK:
+        old = db.execute("SELECT by FROM starred WHERE path = ?", (path,)).fetchone()
         db.execute(
-            "INSERT OR REPLACE INTO starred (path, starred_at) VALUES (?, ?)",
-            (path, int(time.time())),
+            "INSERT OR REPLACE INTO starred (path, starred_at, by) VALUES (?, ?, ?)",
+            (path, int(time.time()), "ui" if old and old[0] == "ui" else by),
         )
+        _log_star(db, path, "star", by)
         db.commit()
     return True
 
 
-def unstar(path: str) -> None:
+def unstar(path: str, by: str = "ui") -> None:
     """별표를 해제한다. 없어도 조용히 성공(idempotent)."""
     db = get_db()
     with _DB_LOCK:
-        db.execute("DELETE FROM starred WHERE path = ?", (path,))
+        if db.execute("DELETE FROM starred WHERE path = ?", (path,)).rowcount:
+            _log_star(db, path, "unstar", by)
         db.commit()
+
+
+def log_event(path: str, action: str, by: str) -> None:
+    db = get_db()
+    with _DB_LOCK:
+        _log_star(db, path, action, by)
+        db.commit()
+
+
+def log_usage(path: str, src: str) -> None:
+    db = get_db()
+    with _DB_LOCK:
+        db.execute("INSERT INTO usage_log VALUES (?, ?, ?)", (int(time.time()), path, src))
+        db.commit()
+
+
+def sweep_starred(read_text, today: date | None = None) -> dict[str, str]:
+    """일정이 지난 스크립트 별표를 떼고, 남은 것의 마지막 날을 {path: YYYY-MM-DD} 로 돌려준다.
+
+    read_text(path) 는 본문을 주고, 못 읽으면 None 을 준다. 못 읽은 문서는 `until:` 을
+    알 수 없으므로 떼지 않는다.
+    """
+    db = get_db()
+    today = today or date.today()
+    until: dict[str, str] = {}
+    rows = db.execute("SELECT path, starred_at FROM starred WHERE by = 'agent'").fetchall()
+    for path, starred_at in rows:
+        text = read_text(path)
+        if not text:  # 저장하는 중이면 잠깐 빈 파일로 읽힌다
+            continue
+        last = star_policy.last_day(
+            path.split("://", 1)[-1], text, date.fromtimestamp(starred_at)
+        )
+        if last is None:
+            continue
+        if last < today:
+            with _DB_LOCK:
+                # 읽는 사이 사람이 별표를 눌렀거나 다시 걸렸으면 떼지 않는다
+                gone = db.execute(
+                    "DELETE FROM starred WHERE path = ? AND by = 'agent' AND starred_at = ?",
+                    (path, starred_at),
+                ).rowcount
+                if gone:
+                    _log_star(db, path, "expire", "server")
+                db.commit()
+        else:
+            until[path] = last.isoformat()
+    return until
+
+
+def list_expired_files(days: int = 30) -> list[dict]:
+    """최근 days 일 안에 저절로 빠졌고 그 뒤 다시 걸거나 떼지 않은 별표. 최근에 빠진 순."""
+    rows = get_db().execute(
+        """
+        SELECT f.path, f.name, f.mtime, f.size, f.title, l.ts
+        FROM star_log l JOIN files f ON f.path = l.path
+        WHERE l.action = 'expire' AND l.ts >= ?
+          AND l.path NOT IN (SELECT path FROM starred)
+          AND l.rowid = (
+              SELECT MAX(rowid) FROM star_log WHERE path = l.path AND action != 'reject'
+          )
+        ORDER BY l.ts DESC, f.path
+        """,
+        (int(time.time()) - days * 86400,),
+    ).fetchall()
+    return [
+        {"path": p, "name": n, "mtime": m, "size": sz, "title": t, "expired_at": ts}
+        for (p, n, m, sz, t, ts) in rows
+    ]
 
 
 TRIGRAM_MIN = 3  # trigram 토크나이저는 3글자 미만 토큰을 매치할 수 없다

@@ -152,6 +152,7 @@ export function QuickSwitcher({ open, files, onClose, onSelect }: Props) {
   if (!open) return null;
 
   const choose = (item: Item) => {
+    api.usage(item.path, "switcher");
     onSelect(item.path, item.line);
     onClose();
   };

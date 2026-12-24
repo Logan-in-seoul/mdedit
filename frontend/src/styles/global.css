@@ -958,6 +958,13 @@ hr {
 }
 
 /* ============ 별표 고정 ============ */
+.flatlist-time {
+  white-space: nowrap;
+}
+
+.flatlist-dropped > summary {
+  cursor: pointer;
+}
 
 .flatlist-section-label {
   font-size: 10px;
@@ -983,6 +990,11 @@ hr {
   border-radius: 3px;
   opacity: 0;
   transition: opacity 120ms ease, color 120ms ease;
+}
+
+/* 되돌리는 단추라 마우스를 올리지 않아도, 터치 화면에서도 보여야 한다 */
+.flatlist-dropped .star-btn {
+  opacity: 1;
 }
 
 .flatlist-row:hover .star-btn {

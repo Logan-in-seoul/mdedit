@@ -29,7 +29,8 @@ def starred_vault(tmp_path: Path) -> AppConfig:
 
 @pytest.fixture
 def client(starred_vault: AppConfig) -> TestClient:
-    return TestClient(app)
+    # 브라우저가 보내는 Origin 이 있으면 사람이 누른 별표다
+    return TestClient(app, headers={"origin": "http://localhost:8787"})
 
 
 class TestStarredCore:

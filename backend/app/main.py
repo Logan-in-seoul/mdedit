@@ -1,7 +1,7 @@
 import threading
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -15,6 +15,7 @@ from app.schema import (
     GraphResponse, OpenRequest, SearchResponse, TagEntry,
 )
 import app.index as fts_index
+from app import star_policy
 from app.wikilinks import resolve_title
 from app.graph import build_graph
 from app.blocks import extract_blocks
@@ -108,7 +109,7 @@ def files_flat(limit: int = 500) -> list[FileEntry]:
 
 
 @app.get("/api/files/library", response_model=list[FileEntry])
-def files_library(types: str = Query("대본,조사,학습")) -> list[FileEntry]:
+def files_library(types: str = Query("작전서,대본,조사,학습")) -> list[FileEntry]:
     """자료함: frontmatter type, 없으면 이름 규칙으로 고른 파일. 디스크에서 지워진 것은 뺀다."""
     try:
         rows = fts_index.list_files_by_types(types.split(","))
@@ -178,25 +179,51 @@ def tags(limit: int = Query(500)) -> list[TagEntry]:
         raise HTTPException(status_code=503, detail="index not ready")
 
 
+def _star_actor(request: Request) -> str:
+    """브라우저(앱 창 포함)가 보낸 요청이면 ui, curl 과 스크립트면 agent."""
+    headers = request.headers
+    return "ui" if headers.get("sec-fetch-site") or headers.get("origin") else "agent"
+
+
+def _read_text(path: str) -> str | None:
+    """frontmatter 를 포함한 원문. 못 읽으면 None."""
+    try:
+        return resolve_virtual_path(path, get_config()).read_text(encoding="utf-8")
+    except (FileNotFoundInVault, OSError, UnicodeError):
+        return None
+
+
 @app.get("/api/starred")
 def starred_list() -> dict:
-    """별표 경로 목록 (최근 별표 순). files는 고정 섹션 렌더용 메타데이터 동봉."""
+    """별표 경로 목록 (최근 별표 순). files는 고정 섹션 렌더용 메타데이터 동봉.
+
+    일정이 지난 스크립트 별표는 이때 떼고, 최근 30일 안에 뗀 것은 expired 로 돌려준다.
+    PUT 으로 다시 걸면 되돌아온다.
+    """
     try:
+        until = fts_index.sweep_starred(_read_text)
         return {
             "paths": fts_index.list_starred(),
-            "files": fts_index.list_starred_files(),
+            "files": [{**f, "until": until.get(f["path"])} for f in fts_index.list_starred_files()],
+            "expired": fts_index.list_expired_files(),
         }
     except RuntimeError:
         raise HTTPException(status_code=503, detail="index not ready")
 
 
 @app.put("/api/starred")
-def starred_add(path: str = Query(...)) -> dict:
+def starred_add(request: Request, path: str = Query(...)) -> dict:
+    by = _star_actor(request)
     try:
         # 별표는 보통 파일을 막 쓴 직후에 건다. 새 파일이거나 frontmatter type 이
         # 바뀌었을 수 있으니 먼저 단건 색인해 자료함에도 바로 보이게 한다.
-        fts_index.index_single(path, get_config())
-        ok = fts_index.star(path)
+        on_disk = fts_index.index_single(path, get_config())
+        if by == "agent" and on_disk:
+            reason = star_policy.reject_reason(path.split("://", 1)[-1], _read_text(path) or "")
+            if reason:
+                fts_index.log_event(path, "reject", by)
+                raise HTTPException(status_code=422, detail=reason)
+        ok = fts_index.star(path, by)
     except RuntimeError:
         raise HTTPException(status_code=503, detail="index not ready")
     if not ok:
@@ -205,12 +232,22 @@ def starred_add(path: str = Query(...)) -> dict:
 
 
 @app.delete("/api/starred")
-def starred_remove(path: str = Query(...)) -> dict:
+def starred_remove(request: Request, path: str = Query(...)) -> dict:
     try:
-        fts_index.unstar(path)
+        fts_index.unstar(path, _star_actor(request))
     except RuntimeError:
         raise HTTPException(status_code=503, detail="index not ready")
     return {"ok": True, "path": path}
+
+
+@app.post("/api/usage")
+def usage(path: str = Query(...), src: str = Query(..., pattern="^(pinned|library|all|search|switcher)$")) -> dict:
+    """화면에서 문서를 어디를 눌러 열었는지. 서버 로그에는 시각과 경로 구분이 없다."""
+    try:
+        fts_index.log_usage(path, src)
+    except RuntimeError:
+        raise HTTPException(status_code=503, detail="index not ready")
+    return {"ok": True}
 
 
 @app.get("/api/index/refresh")

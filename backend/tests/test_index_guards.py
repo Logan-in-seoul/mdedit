@@ -34,7 +34,7 @@ def guard_vault(tmp_path: Path) -> AppConfig:
 
 @pytest.fixture
 def client(guard_vault: AppConfig) -> TestClient:
-    return TestClient(app)
+    return TestClient(app, headers={"origin": "http://localhost:8787"})  # 사람이 누른 별표
 
 
 class TestStarOnFreshFile:

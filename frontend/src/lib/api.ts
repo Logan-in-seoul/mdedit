@@ -22,6 +22,8 @@ export interface FileEntry {
   size: number;
   title: string | null;
   type?: string | null;
+  /** 스크립트가 건 별표가 남는 마지막 날 (YYYY-MM-DD). 사람이 건 별표는 없다. */
+  until?: string | null;
 }
 
 export interface ConfigResponse {
@@ -110,7 +112,7 @@ export const api = {
     json<{ mtime: number }>(`/api/file/mtime?path=${encodeURIComponent(virtualPath)}`),
   filesFlat: (limit = 500) =>
     json<FileEntry[]>(`/api/files/flat?limit=${limit}`),
-  filesLibrary: (types = "대본,조사,학습") =>
+  filesLibrary: (types = "작전서,대본,조사,학습") =>
     json<FileEntry[]>(`/api/files/library?types=${encodeURIComponent(types)}`),
   backlinks: (virtualPath: string, limit = 200) =>
     json<FileEntry[]>(
@@ -152,7 +154,7 @@ export const api = {
       url: string;
     }>("/api/update-check"),
   starred: () =>
-    json<{ paths: string[]; files?: FileEntry[] }>("/api/starred"),
+    json<{ paths: string[]; files?: FileEntry[]; expired?: FileEntry[] }>("/api/starred"),
   star: (virtualPath: string) =>
     json<{ ok: boolean }>(
       `/api/starred?path=${encodeURIComponent(virtualPath)}`,
@@ -163,6 +165,11 @@ export const api = {
       `/api/starred?path=${encodeURIComponent(virtualPath)}`,
       "DELETE",
     ),
+  /** 어디를 눌러 열었는지 남긴다. 실패해도 열람에는 영향이 없다. */
+  usage: (virtualPath: string, src: "pinned" | "library" | "all" | "search" | "switcher") =>
+    void fetch(`/api/usage?path=${encodeURIComponent(virtualPath)}&src=${src}`, {
+      method: "POST",
+    })?.catch(() => {}),
   graph: (virtualPath: string, depth = 1) =>
     json<GraphResponse>(
       `/api/graph?path=${encodeURIComponent(virtualPath)}&depth=${depth}`,

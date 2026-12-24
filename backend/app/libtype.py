@@ -8,10 +8,13 @@ import re
 EXCLUDE = re.compile(
   r'(^|/)(\.[^/]+|node_modules|archive|_archive|backups?|vendor|dist|build|memory|\.venv|sources|_?templates?|validation|records|data|state|out|output)(/|$)'
   r'|^code/'
+  # 작업 재료. 2026-12-09 자료함 1,290건 중 지시서 552, recon 11 이었고 열람 기록이 0건이었다.
+  r'|/recon/|/briefs/(standby/)?[^/]+\.md$'
   r'|/(README[^/]*|CHANGELOG|CLAUDE|AGENTS|SKILL|STATUS|MEMORY)\.md$'
   r'|\.(prev|bak|orig)\.md$|[-_.]v?\d*-?backup|[-_.]old\.md$|/task-\d+[^/]*$|/_harvest|녹취', re.I)
 B = r'(^|[-_/⭐★ .])'
 RULES = [
+  ("작전서", re.compile(r'작전서')),
   ("대본", re.compile(r'대본|'+B+r'scr([-_.]|$)|(?<!tran)script|진행|runsheet|desk-card|예상질문|발언|talk|verbal|설득|메모(?!리)|memo(?!ry)|meeting-lead|retro-guide', re.I)),
   ("학습", re.compile(r'학습|이해|learning|처음부터|완전판|walkthrough|explainer|강의|교안|study', re.I)),
   ("조사", re.compile(r'research|리서치|조사|브리프|브리핑|(?<!de)brief|미팅.?준비|대면.?준비|상견례|prep|(?<!부재)대비', re.I)),
