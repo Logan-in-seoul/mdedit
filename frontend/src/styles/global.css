@@ -992,6 +992,11 @@ hr {
   transition: opacity 120ms ease, color 120ms ease;
 }
 
+/* 되돌리는 단추라 마우스를 올리지 않아도, 터치 화면에서도 보여야 한다 */
+.flatlist-dropped .star-btn {
+  opacity: 1;
+}
+
 .flatlist-row:hover .star-btn {
   opacity: 1;
 }

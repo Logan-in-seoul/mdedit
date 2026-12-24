@@ -163,3 +163,23 @@ def test_expired_star_is_listed_and_restored(client: TestClient):
     # 사람이 직접 뗀 것은 저절로 빠진 목록에 들어가지 않는다
     client.delete("/api/starred", params={"path": "common://talk.md"}, headers=UI)
     assert client.get("/api/starred").json()["expired"] == []
+
+
+@pytest.mark.parametrize("value", ["2027-03-01 # 발표", "2027/03/01", "2027-3-1"])
+def test_unreadable_until_is_rejected_and_never_expires(client: TestClient, tmp_path: Path, value: str):
+    talk = tmp_path / "common" / "talk.md"
+    bad = SCR.replace("type: 대본", f"type: 대본\nuntil: {value}")
+    talk.write_text(bad, encoding="utf-8")
+    assert put(client, "talk.md") == 422
+    talk.write_text(SCR, encoding="utf-8")
+    assert put(client, "talk.md") == 200
+    talk.write_text(bad, encoding="utf-8")
+    age(60)
+    assert client.get("/api/starred").json()["paths"] == ["common://talk.md"]
+
+
+def test_empty_file_keeps_star(client: TestClient, tmp_path: Path):
+    put(client, "talk.md")
+    age(60)
+    (tmp_path / "common" / "talk.md").write_text("", encoding="utf-8")
+    assert client.get("/api/starred").json()["paths"] == ["common://talk.md"]

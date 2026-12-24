@@ -37,6 +37,9 @@ def reject_reason(rel: str, text: str) -> str | None:
             "별표는 대본, 작전서, 학습 자료에만 답니다. 해당하면 파일 첫머리에 "
             "`type: 대본|작전서|학습` 을 넣고, 아니면 POST /api/open 으로 엽니다."
         )
+    until = frontmatter(text, "until")
+    if until and not _parse(until):
+        return f"`until: {until}` 을 날짜로 읽지 못했습니다. `until: 2027-03-01` 처럼 날짜만 적습니다."
     return None
 
 
@@ -47,12 +50,13 @@ def _parse(value: str | None) -> date | None:
         return None
 
 
-def last_day(rel: str, text: str, starred_on: date) -> date:
+def last_day(rel: str, text: str, starred_on: date) -> date | None:
     """별표가 남는 마지막 날. `until:` 이 있으면 그날, 파일 이름에 날짜가 있으면 그날,
-    둘 다 없으면 건 날부터 7일. 이름의 날짜가 건 날보다 앞서면 건 날까지 둔다."""
-    explicit = _parse(frontmatter(text, "until"))
-    if explicit:
-        return explicit
+    둘 다 없으면 건 날부터 7일. 이름의 날짜가 건 날보다 앞서면 건 날까지 둔다.
+    `until:` 을 적었는데 날짜로 읽지 못하면 None 이고, 그 별표는 떼지 않는다."""
+    until = frontmatter(text, "until")
+    if until:
+        return _parse(until)
     found = _NAME_DATE.search(rel.rsplit("/", 1)[-1])
     named = _parse(found.group(0)) if found else None
     if named:

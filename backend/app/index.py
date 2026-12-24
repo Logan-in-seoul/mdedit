@@ -469,11 +469,13 @@ def sweep_starred(read_text, today: date | None = None) -> dict[str, str]:
     rows = db.execute("SELECT path, starred_at FROM starred WHERE by = 'agent'").fetchall()
     for path, starred_at in rows:
         text = read_text(path)
-        if text is None:
+        if not text:  # 저장하는 중이면 잠깐 빈 파일로 읽힌다
             continue
         last = star_policy.last_day(
             path.split("://", 1)[-1], text, date.fromtimestamp(starred_at)
         )
+        if last is None:
+            continue
         if last < today:
             with _DB_LOCK:
                 # 읽는 사이 사람이 별표를 눌렀거나 다시 걸렸으면 떼지 않는다
