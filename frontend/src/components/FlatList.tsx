@@ -1,6 +1,7 @@
 import { MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { api, FileEntry, SearchHit } from "../lib/api";
 import { TAG_SEARCH_EVENT, TagSearchDetail } from "./TagChip";
+import { STAR_EVENT, type StarDetail } from "./StarButton";
 import { WIKI_OPEN_EVENT, WikiOpenDetail } from "./WikiLink";
 
 interface Props {
@@ -125,6 +126,7 @@ export function FlatList({ onSelect, selected }: Props) {
   const toggleStar = (path: string, e: MouseEvent) => {
     e.stopPropagation();
     const isStarred = starredPaths.includes(path);
+    window.dispatchEvent(new CustomEvent(STAR_EVENT, { detail: { path, on: !isStarred, from: "list" } }));
     // 낙관적 갱신, 실패 시 서버 상태로 복원
     setStarredPaths((prev) =>
       isStarred ? prev.filter((p) => p !== path) : [path, ...prev],
@@ -144,6 +146,23 @@ export function FlatList({ onSelect, selected }: Props) {
         .catch(() => {});
     });
   };
+
+  // 문서 위 별표 단추로 바꾼 것을 목록에도 바로 보인다
+  useEffect(() => {
+    const onStar = (e: Event) => {
+      if ((e as CustomEvent<StarDetail>).detail.from === "list") return;
+      api
+        .starred()
+        .then((r) => {
+          setStarredPaths(r.paths);
+          setStarredFiles(r.files ?? []);
+          setExpiredFiles(r.expired ?? []);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener(STAR_EVENT, onStar);
+    return () => window.removeEventListener(STAR_EVENT, onStar);
+  }, []);
 
   // tag: 검색 이벤트 수신 (TagChip 클릭)
   useEffect(() => {

@@ -2262,3 +2262,6 @@ body:has(.outline-sidebar) .find-bar { right: 264px; }
   .edit-host-block { margin-left: 0; margin-right: 0; }
 }
 @media print { .edit-pencil, .edit-toast { display: none; } }
+
+.reader-controls .doc-star { font-size: 14px; line-height: 1; padding: 4px 8px; }
+.reader-controls .doc-star.on { color: #d49a1f; }

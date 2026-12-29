@@ -327,7 +327,7 @@ export default function App() {
             <div className="read-progress" ref={progressRef} />
           </div>
         )}
-        {selected && <ReaderControls mode={readingMode} measure={measure} />}
+        {selected && <ReaderControls mode={readingMode} measure={measure} path={selected} />}
         <div className="main-inner">
           {selected ? (
             <Reader path={selected} scrollToLine={scrollToLine} findQuery={findQuery} onOpen={handleSelect} />
