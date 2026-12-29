@@ -52,6 +52,8 @@ function topBlock(body: HTMLElement, el: Element): HTMLElement | null {
 }
 
 function lineOf(el: Element): number | null {
+  // 각주 묶음은 여러 줄의 글을 모은 것이라 한 줄로 짚을 수 없다. 잘못된 각주를 여느니 열지 않는다.
+  if (el.classList.contains("footnotes")) return null;
   const n = el.getAttribute("data-line") ?? el.querySelector("[data-line]")?.getAttribute("data-line");
   return n ? Number(n) : null;
 }

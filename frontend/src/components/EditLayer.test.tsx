@@ -281,3 +281,14 @@ it("화면이 옛 판이면 같은 줄에 똑같은 행이 있어도 열지 않�
   expect(peek).toHaveBeenCalled();
   expect(screen.queryByLabelText("표 칸 고치기")).toBeNull();
 });
+
+it("각주 묶음에서는 다른 각주를 여는 대신 열지 않는다", () => {
+  const source = vi.spyOn(api, "source");
+  const page = render(<Page />);
+  const notes = document.createElement("section");
+  notes.className = "footnotes";
+  notes.innerHTML = '<ol><li><p data-line="1">첫 각주</p></li><li><p>둘째 각주</p></li></ol>';
+  page.container.querySelector("[data-line]")!.parentElement!.append(notes);
+  fireEvent.dblClick(screen.getByText("둘째 각주"));
+  expect(source).not.toHaveBeenCalled();
+});
