@@ -1,0 +1,72 @@
+import { useRef } from "react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { api, ApiError, type FileContent } from "../lib/api";
+import { EditLayer } from "./EditLayer";
+
+const RAW = "---\na: 1\n---\n\n글 하나\n\n| 가 | 나 |\n|---|---|\n| 1 | 2 |";
+const body = RAW.split("\n").slice(4).join("\n");
+const content = { path: "v://a.md", body, body_offset: 4, mtime: 1, size: 1, title: null, frontmatter: null } as FileContent;
+const onSaved = vi.fn(async () => {});
+
+function Page() {
+  const ref = useRef<HTMLDivElement>(null);
+  return (
+    <div className="main">
+      <div ref={ref}>
+        <p data-line="1">글 하나</p>
+        <table data-line="3">
+          <tbody>
+            <tr data-line="3"><th>가</th><th>나</th></tr>
+            <tr data-line="5"><td>1</td><td>2</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <EditLayer path="v://a.md" content={content} rendered="x" bodyRef={ref} onBusy={() => {}} onSaved={onSaved} />
+    </div>
+  );
+}
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  localStorage.clear();
+  vi.spyOn(api, "source").mockResolvedValue({ text: RAW });
+});
+
+it("문단을 두 번 눌러 고치면 원본 줄 번호로 그 줄만 보낸다", async () => {
+  const save = vi.spyOn(api, "saveBlock").mockResolvedValue({ file: content, undo: "t" });
+  render(<Page />);
+  fireEvent.dblClick(screen.getByText("글 하나"));
+  const area = (await screen.findByLabelText("문단 고치기")) as HTMLTextAreaElement;
+  fireEvent.input(area, { target: { value: "글 둘" } });
+  expect(localStorage.getItem("mdedit:draft:v://a.md")).toContain("글 둘");
+  fireEvent.keyDown(area, { key: "Enter", metaKey: true });
+  await waitFor(() => expect(save).toHaveBeenCalledWith({ path: "v://a.md", start: 5, end: 5, old: "글 하나", new: "글 둘" }));
+  await waitFor(() => expect(localStorage.getItem("mdedit:draft:v://a.md")).toBeNull());
+  expect(await screen.findByText("되돌리기")).toBeInTheDocument();
+});
+
+it("한글을 조합하는 중의 Enter는 저장하지 않는다", async () => {
+  const save = vi.spyOn(api, "saveBlock").mockResolvedValue({ file: content, undo: "t" });
+  render(<Page />);
+  fireEvent.dblClick(screen.getByText("2"));
+  const area = (await screen.findByLabelText("표 칸 고치기")) as HTMLTextAreaElement;
+  area.value = "이십";
+  fireEvent.keyDown(area, { key: "Enter", isComposing: true });
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.keyDown(area, { key: "Enter" });
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ start: 9, end: 9, new: "| 1 | 이십 |" })));
+});
+
+it("저장이 거절되면 쓰던 글을 두고 지금 파일 글을 보인다", async () => {
+  vi.spyOn(api, "saveBlock").mockRejectedValue(new ApiError(409, "x"));
+  render(<Page />);
+  fireEvent.dblClick(screen.getByText("글 하나"));
+  const area = (await screen.findByLabelText("문단 고치기")) as HTMLTextAreaElement;
+  fireEvent.input(area, { target: { value: "내 글" } });
+  vi.spyOn(api, "source").mockResolvedValue({ text: RAW.replace("글 하나", "남의 글") });
+  fireEvent.keyDown(area, { key: "s", ctrlKey: true });
+  expect(await screen.findByText("남의 글")).toBeInTheDocument();
+  expect(area.value).toBe("내 글");
+  expect(localStorage.getItem("mdedit:draft:v://a.md")).toContain("내 글");
+});
