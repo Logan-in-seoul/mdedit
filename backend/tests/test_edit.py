@@ -236,3 +236,39 @@ def test_two_writes_in_one_second_are_seen(vault):
     f.write_text("둘\n")
     os.utime(f, (1000, 1000.75))
     assert c.get("/api/file/mtime", params={"path": "v://a.md"}).json()["mtime"] != shown
+
+
+def test_saved_even_if_index_is_locked(vault, monkeypatch):
+    """문서가 저장된 뒤 색인이 실패해도 저장했다고 답한다."""
+    import sqlite3
+
+    def locked(*_):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr("app.index.index_single", locked)
+    f = vault / "a.md"
+    f.write_text("하나\n")
+    r = put(TestClient(app, raise_server_exceptions=False), 1, 1, "하나\n", "둘")
+    assert (r.status_code, f.read_text()) == (200, "둘\n")
+    assert r.json()["undo"]
+
+
+def test_failed_index_leaves_old_search_rows(vault, tmp_path_factory, monkeypatch):
+    """색인이 중간에 실패하면 옛 색인이 그대로 남는다."""
+    import app.index as ix
+
+    monkeypatch.setattr(ix, "_DB", ix._DB)  # 다른 시험의 색인을 돌려놓는다
+    monkeypatch.setattr(ix, "_DB_PATH", ix._DB_PATH)
+    ix.init_db(tmp_path_factory.mktemp("ix"))
+    f = vault / "a.md"
+    f.write_text("하나\n")
+    cfg = AppConfig(roots=[RootConfig(name="v", path=vault)])
+    ix.index_single("v://a.md", cfg)
+
+    # 둘째 줄은 sqlite에 넣을 수 없는 글자라, 옛 줄을 지우고 첫 줄을 넣은 뒤에 실패한다
+    monkeypatch.setattr(type(f), "read_text", lambda *_, **__: "둘\n\ud800\n")
+    with pytest.raises(UnicodeEncodeError):
+        ix.index_single("v://a.md", cfg)
+    db = ix.get_db()
+    assert not db.in_transaction
+    assert db.execute("SELECT text FROM lines_fts WHERE path = 'v://a.md'").fetchall() == [("하나",)]

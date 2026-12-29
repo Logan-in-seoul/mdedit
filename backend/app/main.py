@@ -1,3 +1,4 @@
+import logging
 import threading
 from pathlib import Path
 
@@ -96,8 +97,9 @@ def _after_edit(path: str, token: str) -> EditResponse:
     if not path.startswith("ext://"):
         try:
             fts_index.index_single(path, get_config())
-        except RuntimeError:
-            pass
+        except Exception as exc:
+            # 문서는 이미 저장됐다. 색인이 잠겼거나 깨졌다고 저장 실패로 알리면 안 된다.
+            logging.getLogger("mdedit.index").warning("색인하지 못했습니다: %s — %s", path, exc)
     return EditResponse(file=read_file(path, get_config()), undo=token)
 
 
