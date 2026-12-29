@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { api, ApiError, type FileContent } from "../lib/api";
@@ -148,7 +148,8 @@ it("Esc로 닫은 글은 다른 문단을 고치거나 문서를 떠나도 남�
 
 // 똑같은 행이 두 구역에 있는 문서
 const TWINS = "## A\n\n| 날짜 | 상태 |\n|---|---|\n| 확인 | 대기 |\n\n## B\n\n| 날짜 | 상태 |\n|---|---|\n| 확인 | 대기 |";
-function Doc({ raw }: { raw: string }) {
+function Doc({ raw: first }: { raw: string }) {
+  const [raw, setRaw] = useState(first);
   const ref = useRef<HTMLDivElement>(null);
   const lines = raw.split("\n");
   const map = mapSource(raw);
@@ -176,10 +177,10 @@ function Doc({ raw }: { raw: string }) {
       <EditLayer
         path="v://t.md"
         content={{ ...content, body: raw, body_offset: 0 }}
-        rendered="x"
+        rendered={raw}
         bodyRef={ref}
         onBusy={() => {}}
-        onSaved={async () => {}}
+        onSaved={async (c) => setRaw(c.body)}
       />
     </div>
   );
@@ -291,4 +292,29 @@ it("각주 묶음에서는 다른 각주를 여는 대신 열지 않는다", () 
   page.container.querySelector("[data-line]")!.parentElement!.append(notes);
   fireEvent.dblClick(screen.getByText("둘째 각주"));
   expect(source).not.toHaveBeenCalled();
+});
+
+async function tabFrom(id: string, now: string) {
+  vi.spyOn(api, "source").mockResolvedValueOnce({ text: TWINS }).mockResolvedValue({ text: now });
+  vi.spyOn(api, "saveBlock").mockResolvedValue({ file: { ...content, body: now, body_offset: 0 }, undo: "t" });
+  render(<Doc raw={TWINS} />);
+  fireEvent.dblClick(screen.getByTestId(id));
+  const area = await screen.findByLabelText("표 칸 고치기");
+  fireEvent.input(area, { target: { value: "완료" } });
+  fireEvent.keyDown(area, { key: "Tab" });
+}
+
+it("Tab은 저장하고 옆 칸을 연다", async () => {
+  const lines = TWINS.split("\n");
+  lines[10] = "| 완료 | 대기 |";
+  await tabFrom("c11-0", lines.join("\n"));
+  await waitFor(() => expect(screen.getByTestId("c11-1").querySelector("textarea")).not.toBeNull());
+});
+
+it("고치는 사이 위에 같은 모양의 구역이 붙으면 Tab이 다른 구역의 칸을 열지 않는다", async () => {
+  const lines = TWINS.split("\n");
+  lines[10] = "| 완료 | 대기 |";
+  await tabFrom("c11-0", [...TWINS.split("\n").slice(0, 6), ...lines].join("\n"));
+  expect(await screen.findByText(/다음 칸은 열지 않았습니다/)).toBeInTheDocument();
+  expect(screen.queryByLabelText("표 칸 고치기")).toBeNull();
 });

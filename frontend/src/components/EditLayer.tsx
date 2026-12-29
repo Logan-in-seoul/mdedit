@@ -44,6 +44,11 @@ function excerpt(text: string): string {
   return flat.length > 40 ? `${flat.slice(0, 40).trimEnd()}…` : flat || "빈 글";
 }
 
+/** 원본에서 잘라 낸 본문과 서버가 준 본문이 같은지 */
+function sameBody(raw: string, body: string): boolean {
+  return raw.trimEnd() === body.trimEnd();
+}
+
 /** 본문 바로 아래에서 이 요소가 든 블록 */
 function topBlock(body: HTMLElement, el: Element): HTMLElement | null {
   let t: Element | null = el;
@@ -86,7 +91,8 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
   const sessionRef = useRef<Session | null>(null);
   sessionRef.current = session;
   const mapRef = useRef<{ body: string; map: SourceMap } | null>(null);
-  const nextCell = useRef<Target["cell"] | null>(null);
+  /** Tab으로 옮겨 갈 칸. 지금 그려진 본문의 줄 번호라야 한다. */
+  const [nextCell, setNextCell] = useState<Target["cell"] | null>(null);
   const offset = content.body_offset ?? 0;
 
   const sourceMap = useCallback(() => {
@@ -124,7 +130,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
         const { text } = await api.source(path);
         const old = text.split("\n").slice(want.start - 1, want.end).join("\n");
         // 줄 하나만 견주면 똑같은 행이 그 줄로 밀려온 것을 놓친다. 화면이 그린 본문 전체와 같을 때만 연다.
-        if (text.split("\n").slice(offset).join("\n").trimEnd() !== content.body.trimEnd()) {
+        if (!sameBody(text.split("\n").slice(offset).join("\n"), content.body)) {
           await onSaved(await api.peek(path));
           onBusy(false);
           setSaved({ undo: "", text: "문서가 막 바뀌어 새로 그렸습니다. 고칠 자리를 다시 눌러 주세요", can: false });
@@ -244,25 +250,23 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
     [bodyRef],
   );
 
-  // Tab으로 옮겨 갈 칸은 저장한 글이 다시 그려진 뒤에 연다
   useEffect(() => {
-    const cell = nextCell.current;
-    if (!cell || session) return;
-    nextCell.current = null;
-    const td = cellElement(cell);
+    if (!nextCell || session) return;
+    setNextCell(null);
+    const td = cellElement(nextCell);
     if (td) openCell(td);
-  }, [rendered, session, cellElement, openCell]);
+  }, [nextCell, session, cellElement, openCell]);
 
   const commit = useCallback(
     async (then?: Target["cell"], over?: { base: string; start: number; end: number; old: string }) => {
       const s = sessionRef.current;
       const value = areaRef.current?.value ?? s?.value ?? "";
       if (!s || savingRef.current) return;
-      nextCell.current = then ?? null;
       const { base, start, end, old } = over ?? s;
       if (value === s.initial && !over) {
         putDraft(path, s.draft, null);
         close();
+        setNextCell(then ?? null);
         return;
       }
       let next = value;
@@ -285,9 +289,18 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
         putDraft(path, s.draft, null);
         close();
         await onSaved(r.file);
-        setSaved({ undo: r.undo, text: next ? "저장했습니다" : "지웠습니다", can: true });
+        // 고치는 사이 다른 곳도 바뀌었으면 옛 줄 번호의 표가 다른 표일 수 있다. 우리 글만 바뀌었을 때만 옮겨 간다.
+        const mine = s.base.split("\n");
+        mine.splice(s.start - 1, s.end - s.start + 1, ...next.split("\n"));
+        const same = sameBody(mine.slice(offset).join("\n"), r.file.body);
+        if (then && same) setNextCell(then);
+        const done = next ? "저장했습니다" : "지웠습니다";
+        setSaved({
+          undo: r.undo,
+          text: then && !same ? `${done}. 그 사이 문서가 바뀌어 다음 칸은 열지 않았습니다` : done,
+          can: true,
+        });
       } catch (e) {
-        nextCell.current = null;
         if (e instanceof ApiError && e.conflict) {
           const { source, start: from, end: to } = e.conflict;
           const now = source != null && from != null && to != null ? source.split("\n").slice(from - 1, to).join("\n") : null;
@@ -309,7 +322,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
         setSaving(false);
       }
     },
-    [close, onSaved, path, sourceMap],
+    [close, offset, onSaved, path, sourceMap],
   );
 
   // Esc는 닫기만 한다. 쓴 글은 남겨 두고 「이어 쓰기·버리기」로 알린다.
