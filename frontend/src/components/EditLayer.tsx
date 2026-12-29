@@ -281,7 +281,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
           setError("그 사이 이 표의 칸이 바뀌어 넣을 자리가 없습니다. 쓰던 글은 그대로 있습니다.");
           return;
         }
-        next = putCell(old, span, value);
+        next = putCell(old, span, value, row.column);
       }
       setSaving(true);
       try {

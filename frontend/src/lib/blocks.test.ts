@@ -32,6 +32,29 @@ describe("putCell", () => {
   });
 });
 
+describe("putCell은 무엇을 써도 칸 수를 지킨다", () => {
+  const rows = ["|1|2|", "| 1 | 2 |", "1 | 2", "1|2"];
+  const values = ["C:\\", "a\\|b", "a\\\\|b", "|", "\\", "\\\\", "", "x|", "`a|b`", "줄\n둘"];
+  for (const row of rows)
+    for (const v of values)
+      for (const i of [0, 1])
+        it(`${row} ${i}번 칸에 ${JSON.stringify(v)}`, () => {
+          const next = putCell(row, cellSpans(row)[i], v);
+          const spans = cellSpans(next);
+          expect(spans).toHaveLength(2);
+          const other = 1 - i;
+          expect(next.slice(spans[other].from, spans[other].to)).toBe(String(other + 1));
+          // 다시 열어 그대로 저장하면 바뀌지 않는다
+          const shown = showCell(next.slice(spans[i].from, spans[i].to));
+          // 막대 앞 역빗금 하나는 마크다운의 역빗금 글자(\\\\)로 적힌다
+          expect(shown).toBe(v === "a\\|b" ? "a\\\\|b" : v.replace(/\n/g, "<br>"));
+          expect(putCell(next, spans[i], shown)).toBe(next);
+          // 화면을 그리는 해석기도 두 칸으로 본다
+          const table = mapSource(`| h | h |\n|---|---|\n${next}`);
+          expect(table.tables.get(1)).toHaveLength(2);
+        });
+});
+
 describe("mapSource", () => {
   const body = "# 제목\n\n글 하나\n이어진 줄\n\n- 목록\n\n  | a | b |\n  |---|---|\n  | 1 | 2 |\n\n끝";
   it("줄로 블록을 찾는다", () => {

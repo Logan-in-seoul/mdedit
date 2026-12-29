@@ -73,15 +73,28 @@ export function cellSpans(row: string, column = 0): CellSpan[] {
   return out;
 }
 
-export const showCell = (src: string) => src.replace(/\\\|/g, "|");
+/** 표에서 `\\`는 역빗금 한 쌍, `\|`는 글자 막대다. 짝을 지켜 읽어야 저장할 때 같은 글로 돌아간다. */
+export function showCell(src: string): string {
+  return src.replace(/\\([\\|])/g, (pair, c) => (c === "|" ? "|" : pair));
+}
 
-/** 칸 글자를 원본 줄에 끼운다. 칸 밖의 공백과 정렬은 그대로 둔다. */
-export function putCell(row: string, span: CellSpan, value: string): string {
-  const safe = value.trim().replace(/\r?\n/g, "<br>").replace(/\|/g, "\\|");
+/** 칸 글자를 원본 줄에 끼운다. 칸 밖의 공백과 정렬은 그대로 두고, 무엇을 써도 칸 수가 바뀌지 않게 한다. */
+export function putCell(row: string, span: CellSpan, value: string, column = 0): string {
+  const safe = value
+    .trim()
+    .replace(/\r?\n/g, "<br>")
+    .replace(/\\\\|\\\||\|/g, (m) => (m === "|" ? "\\|" : m === "\\|" ? "\\\\\\|" : m));
+  const head = row.slice(0, span.from);
   const tail = row.slice(span.to);
-  // 빈 칸 `||`에 쓰면 막대에 붙으므로 공백을 둔다
-  const pad = span.from === span.to && safe && tail.startsWith("|") ? " " : "";
-  return row.slice(0, span.from) + safe + pad + tail;
+  if (!safe) {
+    // 바깥 막대가 없는 표에서 끝 칸을 비우면 칸이 사라지므로 막대를 세운다
+    const open = head.slice(column).trim() === "" ? "| " : "";
+    const shut = tail.trim() === "" ? " |" : "";
+    return head + open + tail + shut;
+  }
+  // 빈 칸 `||`이나 역빗금으로 끝난 글은 다음 막대에 붙으면 안 된다
+  const pad = tail.startsWith("|") && (span.from === span.to || safe.endsWith("\\")) ? " " : "";
+  return head + safe + pad + tail;
 }
 
 /** 원본에서 word가 nth번째로 나오는 자리. 없으면 있는 것 가운데 마지막, 아예 없으면 -1. */
