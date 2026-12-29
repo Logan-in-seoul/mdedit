@@ -109,6 +109,11 @@ def _load_config():
     return load_config(path)
 
 
+def _state_dir() -> Path:
+    env = os.environ.get("MDEDIT_STATE_DIR")
+    return Path(env) if env else Path.home() / ".local" / "share" / "mdedit"
+
+
 def _run_server(config, port: int) -> None:
     """백엔드 __main__과 동일한 부트 순서로 uvicorn을 띄운다 (데몬 스레드에서 호출)."""
     import uvicorn
@@ -117,11 +122,7 @@ def _run_server(config, port: int) -> None:
     from app.main import app as fastapi_app, guard_host, set_config
 
     set_config(config)
-    state_env = os.environ.get("MDEDIT_STATE_DIR")
-    state_dir = (
-        Path(state_env) if state_env else Path.home() / ".local" / "share" / "mdedit"
-    )
-    fts_index.init_db(state_dir)
+    fts_index.init_db(_state_dir())
 
     def _background_index() -> None:
         try:
@@ -176,7 +177,10 @@ def _open_window(port: int) -> None:
         height=850,
         min_size=(700, 480),
     )
-    webview.start()
+    # 기본값(private_mode=True)은 창을 띄울 때마다 브라우저 저장소를 비워, 저장하지 않은 글과
+    # 읽던 자리가 사라진다. storage_path는 윈도우와 리눅스에서만 쓰이고, 맥은 앱마다 있는
+    # ~/Library/WebKit 아래에 남긴다.
+    webview.start(private_mode=False, storage_path=str(_state_dir() / "webview"))
 
 
 def _open_error_window(message: str) -> None:
