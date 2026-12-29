@@ -41,7 +41,7 @@ it("문단을 두 번 눌러 고치면 원본 줄 번호로 그 줄만 보낸다
   fireEvent.input(area, { target: { value: "글 둘" } });
   expect(localStorage.getItem("mdedit:draft:v://a.md")).toContain("글 둘");
   fireEvent.keyDown(area, { key: "Enter", metaKey: true });
-  await waitFor(() => expect(save).toHaveBeenCalledWith({ path: "v://a.md", start: 5, end: 5, old: "글 하나", new: "글 둘" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith({ path: "v://a.md", start: 5, end: 5, base: RAW, new: "글 둘" }));
   await waitFor(() => expect(localStorage.getItem("mdedit:draft:v://a.md")).toBeNull());
   expect(await screen.findByText("되돌리기")).toBeInTheDocument();
 });
@@ -59,17 +59,31 @@ it("한글을 조합하는 중의 Enter는 저장하지 않는다", async () => 
   await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ start: 9, end: 9, new: "| 1 | 이십 |" })));
 });
 
-it("저장이 거절되면 쓰던 글을 두고 지금 파일 글을 보인다", async () => {
-  vi.spyOn(api, "saveBlock").mockRejectedValue(new ApiError(409, "x"));
+async function reject(conflict: object) {
+  const save = vi.spyOn(api, "saveBlock").mockRejectedValueOnce(new ApiError(409, "x", { message: "x", ...conflict }));
   render(<Page />);
   fireEvent.dblClick(screen.getByText("글 하나"));
   const area = (await screen.findByLabelText("문단 고치기")) as HTMLTextAreaElement;
   fireEvent.input(area, { target: { value: "내 글" } });
-  vi.spyOn(api, "source").mockResolvedValue({ text: RAW.replace("글 하나", "남의 글") });
   fireEvent.keyDown(area, { key: "s", ctrlKey: true });
-  expect(await screen.findByText("남의 글")).toBeInTheDocument();
+  await screen.findByRole("alert");
   expect(area.value).toBe("내 글");
   expect(localStorage.getItem("mdedit:draft:v://a.md")).toContain("내 글");
+  return save;
+}
+
+it("거절되면 서버가 짚은 자리의 글을 보이고, 바꾸면 그 자리에만 쓴다", async () => {
+  const now = "새 머리\n\n중요한 다른 문단\n\n남의 글";
+  const save = await reject({ source: now, start: 5, end: 5 });
+  expect(screen.getByText("남의 글")).toBeInTheDocument();
+  save.mockResolvedValue({ file: content, undo: "t" });
+  fireEvent.click(screen.getByText("내 글로 바꾸기"));
+  await waitFor(() => expect(save).toHaveBeenLastCalledWith({ path: "v://a.md", start: 5, end: 5, base: now, new: "내 글" }));
+});
+
+it("자리를 모르면 바꾸기를 내놓지 않는다", async () => {
+  await reject({ source: "다른 글" });
+  expect(screen.queryByText("내 글로 바꾸기")).toBeNull();
 });
 
 it("저장하지 않은 글이 길면 잘린 것을 표시하고, 이어 쓰면 글 전체가 열린다", async () => {

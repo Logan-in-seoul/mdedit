@@ -82,9 +82,9 @@ class SourceResponse(BaseModel):
 
 class BlockEdit(BaseModel):
     path: str
-    start: int = Field(ge=1)  # 원본 파일의 줄 번호(1부터, 양 끝 포함)
+    start: int = Field(ge=1)  # base의 줄 번호(1부터, 양 끝 포함)
     end: int = Field(ge=1)
-    old: str  # 화면이 보고 있던 원본 글. 파일과 다르면 쓰지 않는다
+    base: str  # 열 때 받은 원본 전체. 그 뒤 파일이 바뀌었으면 이것과 견줘 자리를 찾는다
     new: str
 
 

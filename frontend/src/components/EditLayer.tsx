@@ -27,6 +27,8 @@ interface Draft {
 }
 
 interface Session extends Target {
+  /** 열 때 받은 원본 전체. 서버가 이것과 지금 파일을 견줘 자리를 찾는다. */
+  base: string;
   el: HTMLElement;
   host: HTMLElement;
   initial: string;
@@ -103,7 +105,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** 저장이 거절됐을 때 지금 파일의 같은 자리에 있는 글 */
-  const [theirs, setTheirs] = useState<string | null>(null);
+  const [theirs, setTheirs] = useState<{ base: string; start: number; end: number; old: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<{ undo: string; text: string; can: boolean } | null>(null);
   const [draft, setDraft] = useState<Draft | null>(() => loadDraft(path));
@@ -179,7 +181,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
         window.getSelection()?.removeAllRanges();
         setHover(null);
         setSaved(null);
-        setSession({ ...want, old, el, host, initial, value, select, y: opt.pick?.y ?? null });
+        setSession({ ...want, base: text, old, el, host, initial, value, select, y: opt.pick?.y ?? null });
       } catch (e) {
         onBusy(false);
         setSaved({ undo: "", text: `열지 못했습니다: ${e instanceof Error ? e.message : e}`, can: false });
@@ -262,13 +264,13 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
   }, [rendered, session, cellElement, openCell]);
 
   const commit = useCallback(
-    async (then?: Target["cell"], over?: string) => {
+    async (then?: Target["cell"], over?: { base: string; start: number; end: number; old: string }) => {
       const s = sessionRef.current;
       const value = areaRef.current?.value ?? s?.value ?? "";
       if (!s || savingRef.current) return;
       nextCell.current = then ?? null;
-      const old = over ?? s.old;
-      if (value === s.initial && over == null) {
+      const { base, start, end, old } = over ?? s;
+      if (value === s.initial && !over) {
         saveDraft(path, null);
         close();
         return;
@@ -289,17 +291,22 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
       if (areaRef.current) areaRef.current.readOnly = true;
       setSaving(true);
       try {
-        const r = await api.saveBlock({ path, start: s.start, end: s.start + old.split("\n").length - 1, old, new: next });
+        const r = await api.saveBlock({ path, start, end, base, new: next });
         saveDraft(path, null);
         close();
         await onSaved(r.file);
         setSaved({ undo: r.undo, text: next ? "저장했습니다" : "지웠습니다", can: true });
       } catch (e) {
         nextCell.current = null;
-        if (e instanceof ApiError && e.status === 409) {
-          const now = await api.source(path).then((r) => r.text.split("\n").slice(s.start - 1, s.end).join("\n"), () => null);
-          setTheirs(now);
-          setError("그 사이 이 부분이 파일에서 바뀌어 저장하지 않았습니다. 지금 파일에는 이렇게 있습니다.");
+        if (e instanceof ApiError && e.conflict) {
+          const { source, start: from, end: to } = e.conflict;
+          const known = source != null && from != null && to != null && (!s.cell || from === to);
+          setTheirs(known ? { base: source, start: from, end: to, old: source.split("\n").slice(from - 1, to).join("\n") } : null);
+          setError(
+            known
+              ? "그 사이 이 부분이 파일에서 바뀌어 저장하지 않았습니다. 이 자리에 지금 있는 글입니다."
+              : "그 사이 이 부분이 파일에서 바뀌었고 어느 자리인지 확실하지 않아 저장하지 않았습니다. 쓰던 글을 복사해 두고 닫은 뒤 다시 열어 주세요.",
+          );
         } else {
           const why = e instanceof ApiError ? e.detail : "저장하지 못했습니다. 앱이 꺼졌는지 확인해 주세요";
           setError(`${why}. 쓰던 글은 그대로 있습니다.`);
@@ -427,7 +434,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
       {error && (
         <div className="edit-error" role="alert">
           {error}
-          {theirs != null && <pre className="edit-theirs">{theirs || "(빈 줄)"}</pre>}
+          {theirs != null && <pre className="edit-theirs">{theirs.old}</pre>}
         </div>
       )}
       <div className="edit-actions">

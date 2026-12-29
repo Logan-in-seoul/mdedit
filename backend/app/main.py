@@ -79,7 +79,12 @@ def _edit_errors(run):
     except FileNotFoundInVault as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except edit.EditConflict as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        detail: dict = {"message": str(exc)}
+        if exc.now is not None:
+            detail["source"] = "\n".join(exc.now)
+            if exc.region:
+                detail["start"], detail["end"] = exc.region[0] + 1, exc.region[1]
+        raise HTTPException(status_code=409, detail=detail) from exc
     except edit.EditRefused as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except PermissionError as exc:
@@ -103,9 +108,9 @@ def file_source(path: str = Query(...)) -> SourceResponse:
 
 @app.put("/api/file/block", response_model=EditResponse)
 def file_block(req: BlockEdit) -> EditResponse:
-    """줄 범위 하나만 바꿔 쓴다. 나머지 바이트는 그대로 둔다."""
+    """줄 범위 하나만 바꿔 쓴다. 나머지 바이트는 그대로 둔다. 자리가 확실하지 않으면 409."""
     token = _edit_errors(
-        lambda: edit.replace_lines(req.path, req.start, req.end, req.old, req.new, get_config())
+        lambda: edit.replace_lines(req.path, req.start, req.end, req.base, req.new, get_config())
     )
     return _after_edit(req.path, token)
 

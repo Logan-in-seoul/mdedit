@@ -92,9 +92,17 @@ async function json<T>(url: string, method = "GET"): Promise<T> {
 
 /** 서버가 준 까닭을 그대로 보여 줄 수 있는 오류 */
 export class ApiError extends Error {
-  constructor(public status: number, public detail: string) {
+  constructor(public status: number, public detail: string, public conflict: Conflict | null = null) {
     super(detail);
   }
+}
+
+/** 저장이 거절됐을 때의 지금 파일. start·end는 고치던 자리에 지금 있는 줄이고, 모르면 없다. */
+export interface Conflict {
+  message: string;
+  source?: string;
+  start?: number;
+  end?: number;
 }
 
 async function send<T>(method: string, url: string, body: unknown): Promise<T> {
@@ -105,7 +113,12 @@ async function send<T>(method: string, url: string, body: unknown): Promise<T> {
   });
   if (!res.ok) {
     const detail = await res.json().then((d) => d?.detail, () => null);
-    throw new ApiError(res.status, typeof detail === "string" ? detail : `저장하지 못했습니다 (${res.status})`);
+    const text = typeof detail === "string" ? detail : detail?.message;
+    throw new ApiError(
+      res.status,
+      typeof text === "string" ? text : `저장하지 못했습니다 (${res.status})`,
+      typeof detail?.message === "string" ? detail : null,
+    );
   }
   return (await res.json()) as T;
 }
@@ -119,7 +132,7 @@ export const api = {
   /** 앞머리까지 든 원본. 고칠 줄을 여기서 떼어 쓴다. */
   source: (virtualPath: string) =>
     json<{ text: string }>(`/api/file/source?path=${encodeURIComponent(virtualPath)}`),
-  saveBlock: (edit: { path: string; start: number; end: number; old: string; new: string }) =>
+  saveBlock: (edit: { path: string; start: number; end: number; base: string; new: string }) =>
     send<EditResponse>("PUT", "/api/file/block", edit),
   undoEdit: (path: string, token: string) =>
     send<EditResponse>("POST", "/api/file/undo", { path, token }),

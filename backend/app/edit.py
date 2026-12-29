@@ -10,7 +10,7 @@ import os
 import re
 import secrets
 import threading
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from pathlib import Path
 
 from app.fs import (
@@ -20,7 +20,12 @@ from app.schema import AppConfig
 
 
 class EditConflict(Exception):
-    """화면이 보던 글과 파일이 다르다."""
+    """화면이 보던 글과 파일이 다르다. now는 지금 파일의 줄, region은 그 자리에 지금 있는 줄 범위."""
+
+    def __init__(self, message: str, now: list[str] | None = None, region: tuple[int, int] | None = None):
+        super().__init__(message)
+        self.now = now
+        self.region = region
 
 
 class EditRefused(Exception):
@@ -63,16 +68,52 @@ def read_source(virtual: str, config: AppConfig) -> str:
     return "\n".join(_split(_decode(_path(virtual, config).read_bytes()))[0])
 
 
-def _find(lines: list[str], start: int, old: list[str]) -> int:
-    """old가 있는 줄 자리(0부터). 위쪽 글이 늘거나 줄어 밀렸으면 한 곳뿐일 때만 따라간다."""
-    n = len(old)
-    if lines[start:start + n] == old:
+def _locate(base: list[str], now: list[str], start: int, stop: int) -> int:
+    """화면이 보던 원본(base)의 start:stop 줄이 지금 파일 어디에 있는지 찾는다.
+
+    같은 줄이 여러 번 나오는 문서가 많아(「- 확인」, 같은 모양의 표) 글이 같다는 것만으로는
+    자리를 정하지 않는다. 양쪽 문서에 한 번씩만 나오는 줄을 말뚝으로 삼아, 고칠 줄이 말뚝이거나
+    위아래 말뚝 사이가 통째로 그대로일 때만 따라간다. 그 밖에는 쓰지 않고 EditConflict를 낸다.
+    """
+    if base == now:
         return start
-    if any(line.strip() for line in old):
-        at = [i for i in range(len(lines) - n + 1) if lines[i:i + n] == old]
-        if len(at) == 1:
-            return at[0]
-    raise EditConflict("그 사이 이 부분이 파일에서 바뀌어 저장하지 않았습니다")
+    in_base, in_now = Counter(base), Counter(now)
+    place = {x: i for i, x in enumerate(now)}
+
+    def stake(i: int) -> bool:
+        return bool(base[i].strip()) and in_base[base[i]] == 1 == in_now[base[i]]
+
+    # 위아래에서 가장 가까운 말뚝. 없으면 문서 끝이 말뚝이다.
+    up = next((i for i in range(start - 1, -1, -1) if stake(i)), -1)
+    down = next((i for i in range(stop, len(base)) if stake(i)), len(base))
+    lo = place[base[up]] + 1 if up >= 0 else 0
+    hi = place[base[down]] if down < len(base) else len(now)
+
+    inside = next((i for i in range(start, stop) if stake(i)), None)
+    if inside is not None:
+        at = place[base[inside]] - (inside - start)
+        # 말뚝 밖으로 옮겨 간 글은 남이 자리를 바꾼 것이라 따라가지 않는다
+        if lo <= at and at + stop - start <= hi and now[at:at + stop - start] == base[start:stop]:
+            return at
+    if now[lo:hi] == base[up + 1:down]:
+        return lo + start - up - 1
+    raise EditConflict(
+        "그 사이 이 부분이 파일에서 바뀌었습니다",
+        now,
+        _region(now, lo, hi, base[up + 1:start], base[stop:down]),
+    )
+
+
+def _region(now: list[str], lo: int, hi: int, above: list[str], below: list[str]) -> tuple[int, int] | None:
+    """고치던 글이 있던 자리에 지금 있는 줄 범위. 바로 앞뒤 글이 그대로일 때만 안다."""
+    lo, hi = lo + len(above), hi - len(below)
+    if lo >= hi or now[lo - len(above):lo] != above or now[hi:hi + len(below)] != below:
+        return None
+    while lo < hi and not now[lo].strip():
+        lo += 1
+    while lo < hi and not now[hi - 1].strip():
+        hi -= 1
+    return (lo, hi) if lo < hi else None
 
 
 def _write(p: Path, data: bytes) -> None:
@@ -108,17 +149,17 @@ def _remember(p: Path, before: bytes, after: bytes) -> str:
     return token
 
 
-def replace_lines(virtual: str, start: int, end: int, old: str, new: str, config: AppConfig) -> str:
-    """원본의 start~end 줄을 new로 바꾸고 되돌리기 표를 준다. new가 비면 그 줄들을 뺀다."""
+def replace_lines(virtual: str, start: int, end: int, base: str, new: str, config: AppConfig) -> str:
+    """base(열 때 받은 원본)의 start~end 줄을 new로 바꾸고 되돌리기 표를 준다. new가 비면 뺀다."""
     p = _path(virtual, config)
-    old_lines = old.split("\n")
-    if end - start + 1 != len(old_lines):
-        raise EditConflict("줄 범위와 글이 맞지 않아 저장하지 않았습니다")
+    seen = base.split("\n")
+    if not 1 <= start <= end <= len(seen):
+        raise EditRefused("줄 범위가 문서 밖입니다")
     with _LOCK:
         before = p.read_bytes()
         lines, eols = _split(_decode(before))
-        at = _find(lines, start - 1, old_lines)
-        stop = at + len(old_lines)
+        at = _locate(seen, lines, start - 1, end)
+        stop = at + end - start + 1
         eol = eols[at] or eols[0] or "\n"
         head = "".join(a + b for a, b in zip(lines[:at], eols[:at]))
         tail = "".join(a + b for a, b in zip(lines[stop:], eols[stop:]))
