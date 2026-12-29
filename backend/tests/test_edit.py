@@ -114,9 +114,29 @@ def test_region_is_not_an_unrelated_paragraph(vault):
     assert now.split("\n")[d["start"] - 1:d["end"]] == ["글 둘 바뀜"]
 
 
-def test_neighbour_edit_does_not_block(vault):
-    r, text = after(vault, "가\n\n둘\n\n다\n", "가 고침\n\n둘\n\n다 고침\n", 3, 3)
-    assert (r.status_code, text) == (200, "가 고침\n\n내 글\n\n다 고침\n")
+def test_far_edit_does_not_block(vault):
+    r, text = after(vault, "가\n\n나\n\n둘\n\n다\n\n라\n", "가 고침\n\n나\n\n둘\n\n다\n\n라 고침\n", 5, 5)
+    assert (r.status_code, text) == (200, "가 고침\n\n나\n\n내 글\n\n다\n\n라 고침\n")
+
+
+def test_line_added_right_below_is_asked(vault):
+    now = "| 가 | 1 |\n| 나 | 2 |\n| 다 | 3 |\n"
+    r, text = after(vault, "| 가 | 1 |\n| 나 | 2 |\n", now, 2, 2)
+    assert (r.status_code, text) == (409, now)
+    d = r.json()["detail"]
+    assert (d["start"], d["end"]) == (2, 2)
+
+
+@pytest.mark.parametrize("tail", ["", "## 끝\n\n마침\n"])
+@pytest.mark.parametrize("line", ["| 확인 | 대기 |", "- 확인"])
+def test_task_done_and_repeated_in_next_section(vault, line, tail):
+    """고치던 할 일이 완료되고 다음 구역에 똑같은 할 일이 새로 생겨도 그쪽에 쓰지 않는다."""
+    sec = "## {}\n\n| 항목 | 상태 |\n|---|---|\n{}\n\n" if line[0] == "|" else "## {}\n\n{}\n\n"
+    base = sec.format("월", line) + tail
+    now = sec.format("월", line + " 완료") + sec.format("화", line) + tail
+    k = base.split("\n").index(line) + 1
+    r, text = after(vault, base, now, k, k)
+    assert (r.status_code, text) == (409, now)
 
 
 def test_random_outside_edits_never_touch_other_lines(vault):
@@ -146,9 +166,10 @@ def test_random_outside_edits_never_touch_other_lines(vault):
             continue
         saved += 1
         assert now[at] == base[k]
-        # 뺐다가 같은 글을 다시 넣은 것은 파일만 보고 가를 수 없고, 어디에 써도 결과가 같다
-        same = now == base or base.count(base[k]) == 1 == now.count(base[k])
-        wrong += ids[at] != k and not same
+        # 같은 줄을 뺐다가 바로 그 자리(앞뒤 줄도 그대로)에 도로 넣은 것은 안 바꾼 파일과 구별되지 않는다
+        around = [-9, *ids, len(base)]
+        put_back = around[at] in (k - 1, -9) and around[at + 2] == k + 1
+        wrong += ids[at] != k and not put_back and now != base
     assert saved > 500
     assert wrong == 0
 

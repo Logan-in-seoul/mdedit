@@ -71,9 +71,10 @@ def read_source(virtual: str, config: AppConfig) -> str:
 def _locate(base: list[str], now: list[str], start: int, stop: int) -> int:
     """화면이 보던 원본(base)의 start:stop 줄이 지금 파일 어디에 있는지 찾는다.
 
-    같은 줄이 여러 번 나오는 문서가 많아(「- 확인」, 같은 모양의 표) 글이 같다는 것만으로는
-    자리를 정하지 않는다. 양쪽 문서에 한 번씩만 나오는 줄을 말뚝으로 삼아, 고칠 줄이 말뚝이거나
-    위아래 말뚝 사이가 통째로 그대로일 때만 따라간다. 그 밖에는 쓰지 않고 EditConflict를 낸다.
+    글이 같다는 것만으로는 자리를 정하지 않는다. 같은 줄이 여러 번 나오는 문서가 많고(「- 확인」,
+    같은 모양의 표), 하나뿐이던 줄도 완료로 바뀐 뒤 다음 구역에 똑같이 새로 생긴다.
+    양쪽 문서에 한 번씩만 나오는 줄을 말뚝으로 삼아, 위아래 말뚝 사이가 통째로 그대로일 때만
+    따라간다. 바로 옆이 바뀌면 쓰지 않는 것은 git 병합과 같다. 그 밖에는 EditConflict를 낸다.
     """
     if base == now:
         return start
@@ -88,20 +89,15 @@ def _locate(base: list[str], now: list[str], start: int, stop: int) -> int:
     down = next((i for i in range(stop, len(base)) if stake(i)), len(base))
     lo = place[base[up]] + 1 if up >= 0 else 0
     hi = place[base[down]] if down < len(base) else len(now)
-
-    inside = next((i for i in range(start, stop) if stake(i)), None)
-    if inside is not None:
-        at = place[base[inside]] - (inside - start)
-        # 말뚝 밖으로 옮겨 간 글은 남이 자리를 바꾼 것이라 따라가지 않는다
-        if lo <= at and at + stop - start <= hi and now[at:at + stop - start] == base[start:stop]:
-            return at
     if now[lo:hi] == base[up + 1:down]:
         return lo + start - up - 1
-    raise EditConflict(
-        "그 사이 이 부분이 파일에서 바뀌었습니다",
-        now,
-        _region(now, lo, hi, base[up + 1:start], base[stop:down]),
-    )
+    # 위쪽 말뚝부터 고치던 글까지 그대로면 바로 아래만 바뀐 것이다. 쓰지는 않고 그 자리를 보여 준다.
+    head = base[up + 1:stop]
+    if now[lo:lo + len(head)] == head:
+        region = (lo + start - up - 1, lo + len(head))
+    else:
+        region = _region(now, lo, hi, base[up + 1:start], base[stop:down])
+    raise EditConflict("그 사이 이 부분이나 바로 옆이 파일에서 바뀌었습니다", now, region)
 
 
 def _region(now: list[str], lo: int, hi: int, above: list[str], below: list[str]) -> tuple[int, int] | None:
