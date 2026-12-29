@@ -1,6 +1,8 @@
 """저장하기 직전의 원본 남기기."""
 import os
 import stat
+import time
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -94,3 +96,56 @@ def test_old_ones_are_removed(doc, monkeypatch):
     assert save(other).status_code == 200
     assert kept(doc) == [] and mine.exists()
     assert len(kept(other)) == 1
+
+
+def plant(doc, name, when, text):
+    """전에 남긴 원본을 흉내 낸다. when은 실제로 남긴 때(UTC 초)."""
+    p = backup.folder(doc) / name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text)
+    os.utime(p, (when, when))
+    return p
+
+
+def test_newest_stays_when_clock_went_back(doc, monkeypatch):
+    """앞선 시계로 남긴 것이 상한만큼 있어도 방금 남긴 것은 지우지 않는다."""
+    monkeypatch.setattr(backup, "KEEP_PER_DOC", 3)
+    future = time.time() + 86400
+    for i in range(3):
+        plant(doc, f"20990101-00000{i}-000000Z.md", future + i, f"앞선 {i}")
+    raw = doc.read_bytes()
+    assert save(doc).status_code == 200
+    left = [k.read_bytes() for k in kept(doc)]
+    assert raw in left and len(left) == 3
+    assert "앞선 0".encode() not in left
+
+
+def test_local_and_utc_names_are_ordered_by_real_time(doc, monkeypatch):
+    """현지 시각(+9) 이름은 이름만 보면 나중에 남긴 UTC 이름보다 뒤에 온다. 실제로 오래된 것부터 지운다."""
+    monkeypatch.setattr(backup, "KEEP_PER_DOC", 3)
+    now = time.time()
+    local = plant(doc, "20261230-120000-000000.md", now - 7200, "옛 현지")
+    older = plant(doc, "20261230-110000-000000.md", now - 9000, "더 옛 현지")
+    utc = plant(doc, "20261230-040000-000000Z.md", now - 3600, "나중 UTC")
+    assert save(doc).status_code == 200
+    assert not older.exists() and local.exists() and utc.exists()
+    assert save(doc, "또").status_code == 200
+    assert not local.exists() and utc.exists()
+
+    # 전체 상한도 같은 순서로 지운다
+    monkeypatch.setattr(backup, "KEEP_FILES", 2)
+    assert save(doc, "셋째").status_code == 200
+    assert not utc.exists() and len(kept(doc)) == 2
+
+
+def test_name_is_utc(doc, monkeypatch):
+    monkeypatch.setenv("TZ", "Asia/Seoul")
+    time.tzset()
+    try:
+        assert save(doc).status_code == 200
+        [one] = kept(doc)
+        named = datetime.strptime(one.name, "%Y%m%d-%H%M%S-%fZ.md").replace(tzinfo=timezone.utc)
+        assert abs(named.timestamp() - time.time()) < 60
+    finally:
+        monkeypatch.undo()
+        time.tzset()
