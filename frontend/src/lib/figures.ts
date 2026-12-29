@@ -192,3 +192,8 @@ export const rehypeNumericColumns: Plugin<[], Root> = () => (tree: Root) => {
     return SKIP;
   });
 };
+
+/** 그림 주소에서 문서 판 표시(assetUrl의 v)를 뗀다. 판은 수정 시각이라 소수일 수 있다. */
+export function withoutVersion(url: string): string {
+  return url.replace(/&v=[\d.]+$/, "");
+}

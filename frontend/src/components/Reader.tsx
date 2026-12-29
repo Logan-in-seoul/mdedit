@@ -8,11 +8,12 @@ import { slugify } from "../lib/outline";
 import { EditLayer } from "./EditLayer";
 import { FindBar, type FindSeed } from "./FindBar";
 import { Lightbox, type ZoomTarget } from "./Lightbox";
+import { withoutVersion } from "../lib/figures";
 
 /** 블록 하나를 비교할 열쇠. 글자와 그림 주소(문서 판 표시는 뗀다)를 합친다. */
 function blockKey(el: Element): string {
   const srcs = Array.from(el.querySelectorAll("img"))
-    .map((i) => (i.getAttribute("src") || "").replace(/&v=\d+$/, ""))
+    .map((i) => withoutVersion(i.getAttribute("src") || ""))
     .join("|");
   return `${el.tagName}:${(el.textContent || "").replace(/\s+/g, " ").trim()}:${srcs}`;
 }

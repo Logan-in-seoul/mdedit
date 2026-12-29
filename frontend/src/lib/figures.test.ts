@@ -4,7 +4,7 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkRehype from "remark-rehype";
 import rehypeStringify from "rehype-stringify";
-import { assetUrl, isNumericCell, rehypeFigures, rehypeLocalAssets, rehypeNumericColumns, splitAltWidth } from "./figures";
+import { assetUrl, withoutVersion, isNumericCell, rehypeFigures, rehypeLocalAssets, rehypeNumericColumns, splitAltWidth } from "./figures";
 
 const DOC = "home://workspace/cms/docs/2026-11-09-최저가보상-운영안.md";
 
@@ -114,4 +114,10 @@ describe("숫자 열", () => {
     for (const t of ["1,234", "12.5%", "70.61억", "₩1,000", "+3.5%p", "2.4x", "(3)"]) expect(isNumericCell(t)).toBe(true);
     for (const t of ["다낭", "1분기 목표", "v2.1 출시", ""]) expect(isNumericCell(t)).toBe(false);
   });
+});
+
+it("판 표시만 다른 그림 주소는 같은 그림으로 본다", () => {
+  const url = (v: number) => withoutVersion(assetUrl(DOC, "a.png", v)!);
+  expect(url(1798564869.71)).toBe(url(1798564900));
+  expect(url(1)).not.toContain("&v=");
 });
