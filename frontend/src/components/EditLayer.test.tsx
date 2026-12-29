@@ -89,7 +89,7 @@ it("자리를 모르면 바꾸기를 내놓지 않는다", async () => {
 
 it("저장하지 않은 글이 길면 잘린 것을 표시하고, 이어 쓰면 글 전체가 열린다", async () => {
   const long = "가나다라 ".repeat(20).trim();
-  localStorage.setItem("mdedit:draft:v://a.md", JSON.stringify([{ target: { kind: "block", start: 5, end: 5, old: "글 하나" }, value: long, id: "a", near: ["", "| 가 | 나 |"], total: 1 }]));
+  localStorage.setItem("mdedit:draft:v://a.md", JSON.stringify([{ target: { kind: "block", start: 5, end: 5, old: "글 하나" }, value: long, id: "a", above: [], below: ["", "| 가 | 나 |"], top: true, bottom: false }]));
   Element.prototype.scrollIntoView = vi.fn();
   render(<Page />);
   expect(screen.getByText(/저장하지 않은 글/).textContent).toMatch(/…」$/);
@@ -112,7 +112,7 @@ it("저장이 도는 동안에는 글을 받지 않고, 거절되면 다시 받�
 });
 
 it("남겨 둔 글은 다른 자리를 고치고 닫아도 그대로다", async () => {
-  const kept = { target: { kind: "block", start: 5, end: 5, old: "글 하나" }, value: "길게 쓴 초안", id: "a", near: ["", "| 가 | 나 |"], total: 1 };
+  const kept = { target: { kind: "block", start: 5, end: 5, old: "글 하나" }, value: "길게 쓴 초안", id: "a", above: [], below: ["", "| 가 | 나 |"], top: true, bottom: false };
   localStorage.setItem("mdedit:draft:v://a.md", JSON.stringify([kept]));
   render(<Page />);
   fireEvent.dblClick(screen.getByText("2"));
@@ -232,4 +232,39 @@ it("그 사이 표에 열이 늘면 옆 칸을 덮는 바꾸기를 내놓지 않
   fireEvent.keyDown(area, { key: "Enter" });
   await screen.findByRole("alert");
   expect(screen.queryByText("내 글로 바꾸기")).toBeNull();
+});
+
+it("고치던 할 일이 완료되고 다음 구역에 똑같이 생기면 그 칸에 잇지 않는다", async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  const sec = (n: string, state: string) => `## ${n}\n\n| 항목 | 상태 |\n|---|---|\n| 확인 | ${state} |\n`;
+  vi.spyOn(api, "source").mockResolvedValue({ text: sec("월", "대기") });
+  const page = render(<Doc raw={sec("월", "대기")} />);
+  fireEvent.dblClick(screen.getByTestId("c5-1"));
+  fireEvent.input(await screen.findByLabelText("표 칸 고치기"), { target: { value: "월에 쓴 글" } });
+  page.unmount();
+  const now = sec("월", "완료") + "\n" + sec("화", "대기");
+  vi.spyOn(api, "source").mockResolvedValue({ text: now });
+  render(<Doc raw={now} />);
+  fireEvent.dblClick(screen.getByTestId("c11-1"));
+  const area = (await screen.findByLabelText("표 칸 고치기")) as HTMLTextAreaElement;
+  expect(area.value).toBe("대기");
+  fireEvent.keyDown(area, { key: "Escape" });
+  expect(localStorage.getItem("mdedit:draft:v://t.md")).toContain("월에 쓴 글");
+});
+
+it("똑같은 빈 행이 이어져도 남겨 둔 글이 그 칸에 다시 열린다", async () => {
+  const raw = "| 가 | 나 |\n|---|---|\n|  |  |\n|  |  |\n|  |  |\n|  |  |";
+  vi.spyOn(api, "source").mockResolvedValue({ text: raw });
+  render(<Doc raw={raw} />);
+  const open = async (id: string) => {
+    fireEvent.dblClick(screen.getByTestId(id));
+    return (await screen.findByLabelText("표 칸 고치기")) as HTMLTextAreaElement;
+  };
+  const area = await open("c4-1");
+  fireEvent.input(area, { target: { value: "쓴 글" } });
+  fireEvent.keyDown(area, { key: "Escape" });
+  const other = await open("c5-1");
+  expect(other.value).toBe("");
+  fireEvent.keyDown(other, { key: "Escape" });
+  expect((await open("c4-1")).value).toBe("쓴 글");
 });

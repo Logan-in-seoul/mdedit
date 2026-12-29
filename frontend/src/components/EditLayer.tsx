@@ -294,8 +294,8 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
           setTheirs(known ? { base: source!, start: from!, end: to!, old: now } : null);
           setError(
             known
-              ? "그 사이 이 부분이 파일에서 바뀌어 저장하지 않았습니다. 「내 글로 바꾸기」를 누르면 여기 보이는 글 전체를 바꿉니다."
-              : "그 사이 이 부분이 파일에서 바뀌었고 어느 자리인지 확실하지 않아 저장하지 않았습니다. 쓰던 글을 복사해 두고 닫은 뒤 다시 열어 주세요.",
+              ? "그 사이 이 부분이나 바로 옆이 파일에서 바뀌어 저장하지 않았습니다. 「내 글로 바꾸기」를 누르면 여기 보이는 글 전체를 바꿉니다."
+              : "그 사이 이 부분이나 바로 옆이 파일에서 바뀌었고 어느 자리인지 확실하지 않아 저장하지 않았습니다. 쓰던 글을 복사해 두고 닫은 뒤 다시 열어 주세요.",
           );
         } else {
           const why = e instanceof ApiError ? e.detail : "저장하지 못했습니다. 앱이 꺼졌는지 확인해 주세요";
@@ -379,19 +379,31 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
     main.scrollTop += caret - session.y;
   }, [session]);
 
+  /** 본문 line줄에 있는 행의 col번째 칸 */
+  const cellAt = (line: number, col: number): Target["cell"] => {
+    for (const [table, rows] of sourceMap().tables) {
+      const row = rows.findIndex((r) => r.line === line);
+      if (row >= 0) return { table, row, col };
+    }
+    return undefined;
+  };
+
   const resume = (d: Draft) => {
     const { target, value } = d;
     const at = placeOf(d, content.body.split("\n"));
     const el = at < 0 ? null : elementAtLine(bodyRef.current!, at + 1);
     const start = at + 1 + offset;
-    const cell = target.cell && { ...target.cell, table: target.cell.table + start - target.start };
-    const place = !el ? null : cell ? cellElement(cell) : topBlock(bodyRef.current!, el);
+    const cell = target.cell && cellAt(at + 1, target.cell.col);
+    const place = !el ? null : target.cell ? cell && cellElement(cell) : topBlock(bodyRef.current!, el);
     if (place) {
       place.scrollIntoView({ block: "center" });
       void open(place, { kind: target.kind, start, end: start + target.old.split("\n").length - 1, cell }, { kept: d });
       return;
     }
     // 고치던 자리를 모른다. 글을 복사해 주되, 버리기를 누를 때까지 지우지는 않는다.
+    // 맨 뒤로 보내 다음에 남은 글을 알리게 한다.
+    putDraft(path, d, value);
+    setDrafts(loadDrafts(path));
     const tell = (text: string) => setSaved({ undo: "", text, can: false });
     void navigator.clipboard?.writeText(value).then(
       () => tell("고치던 자리를 찾지 못해, 쓰던 글을 복사했습니다. 버리기를 누를 때까지 글은 남아 있습니다"),

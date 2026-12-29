@@ -14,10 +14,12 @@ export interface Draft {
   id: string;
   target: Target;
   value: string;
-  /** 고치던 자리 바로 앞뒤 글 */
-  near: [string, string];
-  /** 고치던 글과 똑같은 글이 문서에 있던 개수 */
-  total: number;
+  /** 고치던 글 바로 위와 아래로, 문서에 한 번뿐인 줄까지의 글. 그 사이가 그대로일 때만 같은 자리다. */
+  above: string[];
+  below: string[];
+  /** 한 번뿐인 줄이 없어 문서 처음이나 끝까지 간 것 */
+  top: boolean;
+  bottom: boolean;
 }
 
 const draftKey = (path: string) => `mdedit:draft:${path}`;
@@ -29,10 +31,10 @@ export function loadDrafts(path: string): Draft[] {
       ? list.filter(
           (d) =>
             typeof d?.value === "string" &&
-            typeof d.id === "string" &&
             typeof d.target?.old === "string" &&
-            Array.isArray(d.near) &&
-            typeof d.total === "number",
+            typeof d.id === "string" &&
+            Array.isArray(d.above) &&
+            Array.isArray(d.below),
         )
       : [];
   } catch {
@@ -52,39 +54,51 @@ export function putDraft(path: string, d: Draft, value: string | null): void {
   }
 }
 
-/** at(0부터)에서 count줄 앞뒤로 가장 가까운 글 줄 */
-function nearLines(lines: string[], at: number, count: number): [string, string] {
-  const up = lines.slice(0, at).reverse().find((l) => l.trim()) ?? "";
-  const down = lines.slice(at + count).find((l) => l.trim()) ?? "";
-  return [up.trim(), down.trim()];
+/** 줄 끝 공백과 문서 끝 빈 줄은 견주지 않는다 */
+function tidy(lines: string[]): string[] {
+  const out = lines.map((l) => l.trimEnd());
+  while (out.length && !out[out.length - 1]) out.pop();
+  return out;
 }
 
-function spotsOf(lines: string[], old: string): number[] {
-  const part = old.split("\n");
-  return lines.map((_, i) => i).filter((i) => part.every((l, k) => (lines[i + k] ?? "").trimEnd() === l.trimEnd()));
+function counts(lines: string[]): Map<string, number> {
+  const n = new Map<string, number>();
+  for (const l of lines) n.set(l, (n.get(l) ?? 0) + 1);
+  return n;
 }
 
-/** lines는 본문의 줄, at은 고치는 글이 시작하는 자리(0부터) */
-export function newDraft(target: Target, lines: string[], at: number, value: string, id?: string): Draft {
+/** body는 본문의 줄, at은 고치는 글이 시작하는 자리(0부터). id를 주면 그 글을 이어 간다. */
+export function newDraft(target: Target, body: string[], at: number, value: string, id?: string): Draft {
+  const lines = tidy(body);
+  const n = counts(lines);
+  const once = (i: number) => lines[i] !== "" && n.get(lines[i]) === 1;
+  const stop = at + target.old.split("\n").length;
+  let up = at - 1;
+  while (up >= 0 && !once(up)) up--;
+  let down = stop;
+  while (down < lines.length && !once(down)) down++;
   return {
     id: id ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`,
     target,
     value,
-    near: nearLines(lines, at, target.old.split("\n").length),
-    total: spotsOf(lines, target.old).length,
+    above: lines.slice(Math.max(up, 0), at),
+    below: lines.slice(stop, down + 1),
+    top: up < 0,
+    bottom: down >= lines.length,
   };
 }
 
 /**
  * 고치던 자리가 지금 본문의 몇째 줄인지(0부터). 확실하지 않으면 -1.
- * 같은 글이 여럿이던 문서에서는 개수가 그대로이고 앞뒤 글까지 맞는 곳이 하나일 때만 안다.
- * 개수가 달라졌으면 고치던 글이 바뀌고 쌍둥이만 남은 것일 수 있다.
+ * 서버의 _locate와 같은 규칙이다. 글이 같다는 것만으로는 잇지 않는다.
  */
-export function placeOf(d: Draft, lines: string[]): number {
-  const spots = spotsOf(lines, d.target.old);
-  if (spots.length !== d.total) return -1;
-  if (spots.length === 1) return spots[0];
-  const count = d.target.old.split("\n").length;
-  const fit = spots.filter((i) => nearLines(lines, i, count).every((l, k) => l === d.near[k]));
-  return fit.length === 1 ? fit[0] : -1;
+export function placeOf(d: Draft, body: string[]): number {
+  const lines = tidy(body);
+  const n = counts(lines);
+  const part = [...d.above, ...d.target.old.split("\n").map((l) => l.trimEnd()), ...d.below];
+  if (!d.top && n.get(d.above[0]) !== 1) return -1;
+  if (!d.bottom && n.get(d.below[d.below.length - 1]) !== 1) return -1;
+  const from = d.top ? 0 : lines.indexOf(d.above[0]);
+  if (d.bottom && from + part.length !== lines.length) return -1;
+  return part.every((l, k) => lines[from + k] === l) ? from + d.above.length : -1;
 }
