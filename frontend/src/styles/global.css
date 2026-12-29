@@ -2282,5 +2282,6 @@ body:has(.outline-sidebar) .find-bar { right: 264px; }
   /* 좁은 창에서는 본문 위에 뜨므로 비쳐 보이지 않게 한다 */
   .reader-controls { opacity: 1; top: 6px; }
   .reader-controls-anchor { height: 46px; background: var(--paper); }
+  .reader .body :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: 58px; }
   .edit-toast { width: max-content; }
 }
