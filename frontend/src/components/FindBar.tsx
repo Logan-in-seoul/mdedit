@@ -3,6 +3,8 @@ import { RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { findRanges, findRangesLoose, paint } from "../lib/find";
 import { revealFolded } from "../lib/fold";
 
+export const FIND_EVENT = "mdedit:find";
+
 export interface FindSeed {
   query: string;
   /** 이 요소부터 찾는다. 목록 검색에서 넘어온 자리다. */
@@ -66,6 +68,15 @@ export function FindBar({ bodyRef, rendered, seed }: Props) {
   );
 
   useEffect(() => {
+    const start = () => {
+      const picked = window.getSelection()?.toString().trim() ?? "";
+      setOpen(true);
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+        if (picked && !picked.includes("\n")) search(picked);
+        requestAnimationFrame(() => inputRef.current?.select());
+      });
+    };
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const k = e.key.toLowerCase();
@@ -73,20 +84,18 @@ export function FindBar({ bodyRef, rendered, seed }: Props) {
         // 찾기 칸에서 한 번 더 누르면 브라우저 찾기에 넘긴다
         if (document.activeElement === inputRef.current && inputRef.current) return;
         e.preventDefault();
-        const picked = window.getSelection()?.toString().trim() ?? "";
-        setOpen(true);
-        requestAnimationFrame(() => {
-          inputRef.current?.focus();
-          if (picked && !picked.includes("\n")) search(picked);
-          requestAnimationFrame(() => inputRef.current?.select());
-        });
+        start();
       } else if (k === "g" && open) {
         e.preventDefault();
         step(e.shiftKey ? -1 : 1);
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener(FIND_EVENT, start);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(FIND_EVENT, start);
+    };
   }, [open, search, step]);
 
   // 목록 검색에서 문서를 열면 찾던 말을 이어받는다

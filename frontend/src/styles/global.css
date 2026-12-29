@@ -2217,8 +2217,8 @@ body:has(.outline-sidebar) .find-bar { right: 264px; }
 .edit-error { margin-top: 8px; color: #c0392b; font-size: 13.5px; line-height: 1.5; }
 @media (prefers-color-scheme: dark) { .edit-error { color: #f08a7e; } }
 
-.edit-host-cell { position: absolute; inset: -1px; z-index: 30; min-width: 72px; text-align: left; }
-.edit-host-cell textarea { min-height: 100%; padding: 6px 8px; border-radius: 4px; line-height: 1.5; text-align: inherit; }
+.edit-host-cell { position: absolute; inset: -1px; z-index: 30; }
+.edit-host-cell textarea { min-height: 100%; padding: 6px 5px; scroll-margin: 90px 0 130px; border-radius: 4px; line-height: 1.5; text-align: inherit; }
 .edit-hint { padding: 0 6px; color: var(--ink-soft); font-size: 13px; }
 .edit-theirs {
   max-height: 180px;
@@ -2280,6 +2280,7 @@ body:has(.outline-sidebar) .find-bar { right: 264px; }
 .edit-toast-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 @media (max-width: 760px) {
   /* 좁은 창에서는 본문 위에 뜨므로 비쳐 보이지 않게 한다 */
-  .reader-controls { opacity: 1; }
+  .reader-controls { opacity: 1; top: 6px; }
+  .reader-controls-anchor { height: 46px; background: var(--paper); }
   .edit-toast { width: max-content; }
 }

@@ -339,6 +339,9 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
     const a = areaRef.current;
     if (!a) return;
     a.style.height = "auto";
+    // 칸보다 긴 글을 쓸 때만 옆으로 넓힌다. 처음부터 넓히면 이웃 칸을 가린다.
+    const cell = a.closest<HTMLElement>(".edit-host-cell");
+    if (cell && a.value !== a.defaultValue && a.scrollHeight > cell.offsetHeight + 4) cell.style.minWidth = "180px";
     a.style.height = `${a.scrollHeight + 2}px`;
   };
 
