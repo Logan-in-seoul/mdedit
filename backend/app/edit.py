@@ -13,6 +13,7 @@ import threading
 from collections import Counter, OrderedDict
 from pathlib import Path
 
+from app import backup
 from app.fs import (
     EXTERNAL_SCHEME, FileNotFoundInVault, resolve_external, resolve_virtual_path,
 )
@@ -115,14 +116,20 @@ def _region(now: list[str], lo: int, hi: int, above: list[str], below: list[str]
 def _write(p: Path, data: bytes) -> None:
     """제자리에 쓴다. 새 파일로 바꿔치면 만든 날(최근 활동이 쓴다)과 Finder 태그가 사라진다.
 
+    쓰기 전에 원본을 상태 폴더에 남긴다(backup.py). 남기지 못하면 문서를 쓰지 않는다.
     쓰다가 실패하면 원래 바이트를 되돌려 놓는다.
     """
     before = p.read_bytes()
+    try:
+        kept = backup.keep(p, before)
+    except OSError as exc:
+        raise EditRefused(f"저장하기 전 원본을 남기지 못해 저장하지 않았습니다({exc.strerror})") from exc
     try:
         _overwrite(p, data)
     except OSError:
         _overwrite(p, before)
         raise
+    backup.prune(kept)
 
 
 def _overwrite(p: Path, data: bytes) -> None:
@@ -130,7 +137,7 @@ def _overwrite(p: Path, data: bytes) -> None:
         f.write(data)
         f.truncate()
         f.flush()
-        os.fsync(f.fileno())
+        backup.sync(f.fileno())
 
 
 def _digest(data: bytes) -> str:

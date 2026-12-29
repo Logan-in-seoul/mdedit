@@ -187,15 +187,16 @@ def test_undo_refused_after_other_change(vault):
 def test_failed_write_restores_original(vault, monkeypatch):
     f = vault / "a.md"
     f.write_text("하나\n둘\n")
-    real, calls = os.fsync, []
+    real, calls = edit.backup.sync, []
 
     def boom(fd):
-        calls.append(fd)
-        if len(calls) == 1:
-            raise OSError("disk full")
+        if os.fstat(fd).st_ino == f.stat().st_ino:
+            calls.append(fd)
+            if len(calls) == 1:
+                raise OSError("disk full")
         real(fd)
 
-    monkeypatch.setattr(edit.os, "fsync", boom)
+    monkeypatch.setattr(edit.backup, "sync", boom)
     with pytest.raises(OSError):
         put(TestClient(app), 1, 1, "하나\n둘\n", "아주 긴 글로 바꾼다")
     assert f.read_text() == "하나\n둘\n"

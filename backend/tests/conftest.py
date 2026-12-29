@@ -4,6 +4,12 @@ import pytest
 import yaml
 
 
+@pytest.fixture(autouse=True)
+def _own_state_dir(tmp_path_factory, monkeypatch):
+    """저장 전 원본이 진짜 상태 폴더에 쌓이지 않게 한다."""
+    monkeypatch.setenv("MDEDIT_STATE_DIR", str(tmp_path_factory.mktemp("state")))
+
+
 @pytest.fixture
 def synthetic_vault(tmp_path: Path) -> Path:
     """합성 4개 루트 디렉터리를 tmp_path에 생성하고 루트 경로를 담은 dict를 반환한다."""
