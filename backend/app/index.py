@@ -226,7 +226,8 @@ def _index_file(db: sqlite3.Connection, root: RootConfig, path: Path) -> None:
         dst_id = f"{root.name}://{ref.title}.md"
         link_targets.append(dst_id)
 
-    with _DB_LOCK:
+    # 중간에 실패하면 되돌린다. 반만 지운 채 두면 다음 저장 때 함께 굳어 검색에서 빠진다.
+    with _DB_LOCK, db:
         db.execute("DELETE FROM lines_fts WHERE path = ?", (virtual,))
         db.execute("DELETE FROM file_tags WHERE path = ?", (virtual,))
         db.execute("DELETE FROM links WHERE src = ?", (virtual,))

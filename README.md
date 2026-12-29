@@ -6,11 +6,25 @@ Logan 전용 로컬 MD 워크스페이스. WSL Ubuntu 안에서 FastAPI가 마�
 
 - 네 개 루트를 묶은 단일 파일 트리
 - 마크다운 리더 뷰 (GFM, 코드 하이라이트, Mermaid, KaTeX, 프런트매터 카드, Pretendard 타이포, 읽기 시간 표시, 헤딩 접기, 위키링크 호버 프리뷰)
+- 읽던 자리에서 고치기: 글이나 표 칸을 두 번 누르면 원본이 열린다. `Ctrl/Cmd+Enter`(표 칸은 `Enter`)로 저장하고, 고친 줄만 바뀐다
+- 문서 안 찾기: `Ctrl/Cmd+F`
+- 저장 전 원본: 저장할 때마다 직전 원본을 남긴다([되살리는 법](#저장-전-원본-되살리기))
 - 검색: `/api/search`는 `regex=true`로 정규식 스캔을 지원 (사이드바 `.*` 토글). 매칭은 별도 워커 프로세스에서 돌고 2초 예산을 넘기면 강제 종료되어 `truncated`로 응답
 - systemd user service 또는 nohup 기동
 - Windows Chrome에서 `http://localhost:8787` 접속으로 즉시 사용
 
-인덱싱·검색·위키 링크·편집·Claude 통합·Tauri 셸은 Phase 2 이후에 추가된다.
+Claude 통합·Tauri 셸은 Phase 2 이후에 추가된다.
+
+## 저장 전 원본 되살리기
+
+저장하거나 되돌리기 직전의 문서를 `~/.local/share/mdedit/backups/` 아래에 문서와 같은 경로로 남긴다. 이름은 저장한 시각이다. 쓰는 중에 전원이 끊겨 문서가 깨졌거나, 앱을 껐다 켜서 「되돌리기」를 쓸 수 없을 때 여기서 꺼낸다.
+
+```bash
+ls ~/.local/share/mdedit/backups/Users/me/notes/할일.md/
+cp ~/.local/share/mdedit/backups/Users/me/notes/할일.md/20261230-031502-123456.md ~/notes/할일.md
+```
+
+문서마다 최근 20개, 모두 합해 2,000개와 200MB까지 두고 오래된 것부터 지운다. 원본을 남기지 못하면(디스크가 가득 참 등) 저장도 하지 않는다. `MDEDIT_STATE_DIR`을 정했으면 그 아래 `backups/`에 있다.
 
 ## Windows 시작 메뉴 런처
 

@@ -13,6 +13,8 @@ export interface FileContent {
   mtime: number;
   size: number;
   reading?: { words: number; characters: number; minutes: number } | null;
+  /** 본문 첫 줄 앞에 있는 원본 줄 수. 검색 결과의 줄 번호는 원본 기준이다. */
+  body_offset?: number;
 }
 
 export interface FileEntry {
@@ -88,7 +90,52 @@ async function json<T>(url: string, method = "GET"): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** 서버가 준 까닭을 그대로 보여 줄 수 있는 오류 */
+export class ApiError extends Error {
+  constructor(public status: number, public detail: string, public conflict: Conflict | null = null) {
+    super(detail);
+  }
+}
+
+/** 저장이 거절됐을 때의 지금 파일. start·end는 고치던 자리에 지금 있는 줄이고, 모르면 없다. */
+export interface Conflict {
+  message: string;
+  source?: string;
+  start?: number;
+  end?: number;
+}
+
+async function send<T>(method: string, url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const detail = await res.json().then((d) => d?.detail, () => null);
+    const text = typeof detail === "string" ? detail : detail?.message;
+    throw new ApiError(
+      res.status,
+      typeof text === "string" ? text : `저장하지 못했습니다 (${res.status})`,
+      typeof detail?.message === "string" ? detail : null,
+    );
+  }
+  return (await res.json()) as T;
+}
+
+export interface EditResponse {
+  file: FileContent;
+  undo: string;
+}
+
 export const api = {
+  /** 앞머리까지 든 원본. 고칠 줄을 여기서 떼어 쓴다. */
+  source: (virtualPath: string) =>
+    json<{ text: string }>(`/api/file/source?path=${encodeURIComponent(virtualPath)}`),
+  saveBlock: (edit: { path: string; start: number; end: number; base: string; new: string }) =>
+    send<EditResponse>("PUT", "/api/file/block", edit),
+  undoEdit: (path: string, token: string) =>
+    send<EditResponse>("POST", "/api/file/undo", { path, token }),
   health: () => json<{ status: string }>("/api/health"),
   config: () => json<ConfigResponse>("/api/config"),
   tree: () => json<FileNode[]>("/api/tree"),

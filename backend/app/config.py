@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import yaml
@@ -7,6 +8,12 @@ from app.schema import AppConfig
 
 class ConfigError(ValueError):
     pass
+
+
+def state_dir() -> Path:
+    """색인과 저장 전 원본을 두는 곳."""
+    env = os.environ.get("MDEDIT_STATE_DIR")
+    return Path(env) if env else Path.home() / ".local" / "share" / "mdedit"
 
 
 def load_config(path: Path) -> AppConfig:

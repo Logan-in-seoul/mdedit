@@ -199,6 +199,15 @@ def compute_reading_stats(body: str) -> ReadingStats:
     return ReadingStats(words=words, characters=characters, minutes=minutes)
 
 
+def body_offset(raw: str, body: str) -> int:
+    """본문 첫 줄 앞에 있는 원본 줄 수. frontmatter 라이브러리는 본문 앞뒤 공백을 떼고 준다."""
+    end = len(raw.rstrip())
+    start = end - len(body)
+    if start < 0 or raw[start:end] != body:
+        return 0
+    return raw.count("\n", 0, start)
+
+
 def read_file(virtual: str, config: AppConfig) -> FileContent:
     if virtual.startswith(EXTERNAL_SCHEME):
         path = resolve_external(virtual)
@@ -206,23 +215,29 @@ def read_file(virtual: str, config: AppConfig) -> FileContent:
         path = resolve_virtual_path(virtual, config)
     if not path.is_file():
         raise FileNotFoundInVault(f"file not found: {virtual}")
-    raw = path.read_text(encoding="utf-8")
-    post = frontmatter.loads(raw)
-    fm = dict(post.metadata) if post.metadata else None
-    body = post.content
+    # 읽기 전에 시각을 본다. 읽은 뒤에 보면 그 사이 쓰인 글을 놓치고도 새 판으로 안다.
     stat = path.stat()
+    raw = path.read_text(encoding="utf-8")
+    try:
+        post = frontmatter.loads(raw)
+        fm = dict(post.metadata) if post.metadata else None
+        body = post.content
+    except Exception:
+        # 앞머리가 깨진 문서(따옴표가 안 닫힘, 없는 날짜). 열어야 고칠 수 있으므로 통째로 본문으로 보인다.
+        fm, body = None, raw.strip()
     return FileContent(
         path=virtual,
         title=_extract_title(body),
         frontmatter=fm,
         body=body,
-        mtime=int(stat.st_mtime),
+        mtime=stat.st_mtime,
         size=stat.st_size,
         reading=compute_reading_stats(body),
+        body_offset=body_offset(raw, body),
     )
 
 
-def file_mtime(virtual: str, config: AppConfig) -> int:
+def file_mtime(virtual: str, config: AppConfig) -> float:
     """본문을 읽지 않고 수정 시각만 본다. 열린 문서의 자동 갱신 확인용."""
     if virtual.startswith(EXTERNAL_SCHEME):
         path = resolve_external(virtual)
@@ -230,7 +245,7 @@ def file_mtime(virtual: str, config: AppConfig) -> int:
         path = resolve_virtual_path(virtual, config)
     if not path.is_file():
         raise FileNotFoundInVault(f"file not found: {virtual}")
-    return int(path.stat().st_mtime)
+    return path.stat().st_mtime
 
 
 def _is_excluded(name: str, patterns: list[str]) -> bool:

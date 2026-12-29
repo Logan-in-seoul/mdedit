@@ -84,3 +84,16 @@ export function setupFolding(container: HTMLElement, path: string): () => void {
     container.querySelectorAll(".fold-hidden").forEach((e) => e.classList.remove("fold-hidden"));
   };
 }
+
+/** 접힌 섹션 안에 있는 요소를 보이게 한다. 그 요소를 덮은 접힘만 편다. */
+export function revealFolded(container: HTMLElement, el: Element): void {
+  let top: Element | null = el;
+  while (top && top.parentElement !== container) top = top.parentElement;
+  if (!top || !top.classList.contains("fold-hidden")) return;
+  let min = top.matches(HEADING_SELECTOR) ? level(top) : 7;
+  for (let p = top.previousElementSibling; p; p = p.previousElementSibling) {
+    if (!p.matches(HEADING_SELECTOR) || level(p) >= min) continue;
+    min = level(p);
+    if (p.getAttribute("data-folded") === "true") p.querySelector<HTMLElement>(".fold-toggle")?.click();
+  }
+}

@@ -1,3 +1,4 @@
+import logging
 import threading
 from pathlib import Path
 
@@ -11,10 +12,11 @@ from app.fs import (
     register_external, resolve_asset, resolve_virtual_path, to_virtual_path,
 )
 from app.schema import (
-    AppConfig, BlockResponse, EmbedResponse, FileContent, FileEntry, FileNode,
-    GraphResponse, OpenRequest, SearchResponse, TagEntry,
+    AppConfig, BlockEdit, BlockResponse, EditResponse, EmbedResponse, FileContent, FileEntry, FileNode,
+    GraphResponse, OpenRequest, SearchResponse, SourceResponse, TagEntry, UndoRequest,
 )
 import app.index as fts_index
+from app import edit
 from app import star_policy
 from app.wikilinks import resolve_title
 from app.graph import build_graph
@@ -22,6 +24,22 @@ from app.blocks import extract_blocks
 
 app = FastAPI(title="mdedit", version="0.11.1")
 app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+
+def guard_host(host: str) -> None:
+    """DNS 리바인딩 방어. 로컬 파일 서버라 인증이 없으므로, 악성 웹페이지가 자기 도메인을
+    127.0.0.1로 돌려 파일을 읽거나 고치는 경로를 Host 검증으로 막는다.
+    서버를 띄우는 곳(app.__main__, desktop/main.py)이 모두 부른다. (2026-07-02 보안감사)"""
+    import socket
+
+    from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+    allowed = {"localhost", "127.0.0.1", "::1", "testserver"}
+    if host in ("0.0.0.0", "::", ""):
+        allowed.add(socket.gethostname())  # 광범위 바인딩: LAN 접근 호스트명만 추가 허용
+    else:
+        allowed.add(host)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=sorted(allowed))
 
 _config: AppConfig | None = None
 
@@ -56,6 +74,55 @@ def file(path: str = Query(...)) -> FileContent:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+def _edit_errors(run):
+    try:
+        return run()
+    except FileNotFoundInVault as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except edit.EditConflict as exc:
+        detail: dict = {"message": str(exc)}
+        if exc.now is not None:
+            detail["source"] = "\n".join(exc.now)
+            if exc.region:
+                detail["start"], detail["end"] = exc.region[0] + 1, exc.region[1]
+        raise HTTPException(status_code=409, detail=detail) from exc
+    except edit.EditRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail="이 파일에는 쓸 수 없습니다") from exc
+
+
+def _after_edit(path: str, token: str) -> EditResponse:
+    # 검색이 옛 글을 돌려주지 않게 바로 다시 색인한다. 색인이 아직 없거나 밖의 문서면 건너뛴다.
+    if not path.startswith("ext://"):
+        try:
+            fts_index.index_single(path, get_config())
+        except Exception as exc:
+            # 문서는 이미 저장됐다. 색인이 잠겼거나 깨졌다고 저장 실패로 알리면 안 된다.
+            logging.getLogger("mdedit.index").warning("색인하지 못했습니다: %s — %s", path, exc)
+    return EditResponse(file=read_file(path, get_config()), undo=token)
+
+
+@app.get("/api/file/source", response_model=SourceResponse)
+def file_source(path: str = Query(...)) -> SourceResponse:
+    return SourceResponse(path=path, text=_edit_errors(lambda: edit.read_source(path, get_config())))
+
+
+@app.put("/api/file/block", response_model=EditResponse)
+def file_block(req: BlockEdit) -> EditResponse:
+    """줄 범위 하나만 바꿔 쓴다. 나머지 바이트는 그대로 둔다. 자리가 확실하지 않으면 409."""
+    token = _edit_errors(
+        lambda: edit.replace_lines(req.path, req.start, req.end, req.base, req.new, get_config())
+    )
+    return _after_edit(req.path, token)
+
+
+@app.post("/api/file/undo", response_model=EditResponse)
+def file_undo(req: UndoRequest) -> EditResponse:
+    token = _edit_errors(lambda: edit.undo(req.path, req.token, get_config()))
+    return _after_edit(req.path, token)
+
+
 # SVG는 같은 출처에서 열리면 스크립트를 돌릴 수 있다. 그림으로만 쓰이게 스크립트를 막는다.
 _ASSET_HEADERS = {
     "Cache-Control": "no-cache",
@@ -75,7 +142,7 @@ def asset(path: str | None = Query(None), abs: str | None = Query(None)) -> File
 
 
 @app.get("/api/file/mtime")
-def file_mtime_endpoint(path: str = Query(...)) -> dict[str, int]:
+def file_mtime_endpoint(path: str = Query(...)) -> dict[str, float]:
     try:
         return {"mtime": file_mtime(path, get_config())}
     except FileNotFoundInVault as exc:

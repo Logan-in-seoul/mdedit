@@ -40,6 +40,10 @@ function readCollapsed(): boolean {
 
 const SHORTCUTS: [string, string][] = [
   ["Ctrl K", "빠른 열기"],
+  ["Ctrl F", "이 문서에서 찾기"],
+  ["두 번 누르기", "문단·표 칸 고치기"],
+  ["Ctrl Enter", "고친 글 저장"],
+  ["Ctrl Z", "저장 되돌리기"],
   ["/", "검색창으로"],
   ["Ctrl [  Ctrl ]", "이전·다음 문서"],
   ["Ctrl \\", "사이드바 접기"],
@@ -59,6 +63,7 @@ interface UpdateInfo {
 export default function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [scrollToLine, setScrollToLine] = useState<number | null>(null);
+  const [findQuery, setFindQuery] = useState<string | null>(null);
   const [mode, setMode] = useState<ViewMode>("flat");
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -92,8 +97,9 @@ export default function App() {
   }, [selected]);
 
   // 파일 선택: 히스토리 push + 최근/세션 기록
-  const handleSelect = useCallback((path: string, line?: number) => {
+  const handleSelect = useCallback((path: string, line?: number, query?: string) => {
     setScrollToLine(line ?? null);
+    setFindQuery(query ?? null);
     // 좁은 화면에서 목록은 본문을 덮고 있으니 문서를 고르면 닫는다. 저장값은 건드리지 않는다.
     if (isNarrow()) setCollapsed(true);
     setSelected((prev) => {
@@ -118,6 +124,7 @@ export default function App() {
     historyIdxRef.current = idx;
     navigatingRef.current = true;
     setScrollToLine(null);
+    setFindQuery(null);
     setSelected(historyRef.current[idx]);
     navigatingRef.current = false;
   }, []);
@@ -320,10 +327,10 @@ export default function App() {
             <div className="read-progress" ref={progressRef} />
           </div>
         )}
-        {selected && <ReaderControls mode={readingMode} measure={measure} />}
+        {selected && <ReaderControls mode={readingMode} measure={measure} path={selected} />}
         <div className="main-inner">
           {selected ? (
-            <Reader path={selected} scrollToLine={scrollToLine} onOpen={handleSelect} />
+            <Reader path={selected} scrollToLine={scrollToLine} findQuery={findQuery} onOpen={handleSelect} />
           ) : (
             <ActivityFeed files={files} onSelect={handleSelect} />
           )}

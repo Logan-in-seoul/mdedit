@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, FileContent } from "../lib/api";
 import { renderMarkdown } from "../lib/markdown";
-import { setupFolding } from "../lib/fold";
+import { revealFolded, setupFolding } from "../lib/fold";
+import { elementAtLine } from "../lib/lines";
 import { hasScheme, isMarkdownHref, resolveRelative } from "../lib/links";
 import { slugify } from "../lib/outline";
+import { EditLayer } from "./EditLayer";
+import { FindBar, type FindSeed } from "./FindBar";
 import { Lightbox, type ZoomTarget } from "./Lightbox";
+import { withoutVersion } from "../lib/figures";
 
 /** 블록 하나를 비교할 열쇠. 글자와 그림 주소(문서 판 표시는 뗀다)를 합친다. */
 function blockKey(el: Element): string {
   const srcs = Array.from(el.querySelectorAll("img"))
-    .map((i) => (i.getAttribute("src") || "").replace(/&v=\d+$/, ""))
+    .map((i) => withoutVersion(i.getAttribute("src") || ""))
     .join("|");
   return `${el.tagName}:${(el.textContent || "").replace(/\s+/g, " ").trim()}:${srcs}`;
 }
@@ -24,11 +28,13 @@ function clock(d: Date): string {
 interface Props {
   path: string;
   scrollToLine?: number | null;
+  /** 목록 검색에서 넘어왔을 때 찾던 말 */
+  findQuery?: string | null;
   /** 본문 안의 다른 문서 링크를 눌렀을 때 */
   onOpen?: (path: string) => void;
 }
 
-export function Reader({ path, scrollToLine, onOpen }: Props) {
+export function Reader({ path, scrollToLine, findQuery, onOpen }: Props) {
   const [content, setContent] = useState<FileContent | null>(null);
   const [rendered, setRendered] = useState<React.ReactElement | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +47,25 @@ export function Reader({ path, scrollToLine, onOpen }: Props) {
   const prevKeysRef = useRef<Set<string> | null>(null);
   const [changed, setChanged] = useState<HTMLElement[]>([]);
   const changeCursor = useRef(0);
+  const [seed, setSeed] = useState<FindSeed | null>(null);
+  // 고치는 동안에는 자동 갱신이 입력 칸을 지우지 않게 멈춘다
+  const editingRef = useRef(false);
+  const onBusy = useCallback((busy: boolean) => {
+    editingRef.current = busy;
+  }, []);
+  const pathRef = useRef(path);
+  pathRef.current = path;
+  const onSaved = useCallback(
+    async (c: FileContent) => {
+      const node = await renderMarkdown(c.body, { docPath: c.path, assetVersion: c.mtime });
+      if (pathRef.current !== c.path) return;
+      mtimeRef.current = c.mtime;
+      refreshedRef.current = true; // 읽던 자리를 그대로 둔다
+      setContent(c);
+      setRendered(node);
+    },
+    [],
+  );
   const [zoom, setZoom] = useState<ZoomTarget | null>(null);
 
   useEffect(() => {
@@ -54,6 +79,7 @@ export function Reader({ path, scrollToLine, onOpen }: Props) {
     prevKeysRef.current = null;
     setChanged([]);
     setZoom(null);
+    setSeed(null);
     api
       .file(path)
       .then(async (c) => {
@@ -77,7 +103,7 @@ export function Reader({ path, scrollToLine, onOpen }: Props) {
     let cancelled = false;
     let busy = false;
     const check = async () => {
-      if (busy || document.hidden || mtimeRef.current == null) return;
+      if (busy || editingRef.current || document.hidden || mtimeRef.current == null) return;
       busy = true;
       try {
         const { mtime } = await api.mtime(path);
@@ -85,7 +111,7 @@ export function Reader({ path, scrollToLine, onOpen }: Props) {
         const c = await api.peek(path);
         if (cancelled) return;
         const node = await renderMarkdown(c.body, { docPath: path, assetVersion: c.mtime });
-        if (cancelled) return;
+        if (cancelled || editingRef.current) return;
         mtimeRef.current = c.mtime;
         refreshedRef.current = true;
         const body = bodyRef.current;
@@ -212,39 +238,36 @@ export function Reader({ path, scrollToLine, onOpen }: Props) {
     if (next) onOpen?.(next);
   };
 
-  // 렌더링 완료 후 대상 라인으로 스크롤한다
-  useEffect(() => {
-    if (!scrollToLine || !rendered || !bodyRef.current) return;
-    // data-line 정확 일치 → 인접 라인 순으로 후보 탐색
-    const container = bodyRef.current;
-    const findTarget = () => {
-      for (let offset = 0; offset <= 5; offset++) {
-        const el =
-          container.querySelector(`[data-line="${scrollToLine + offset}"]`) ??
-          (offset > 0
-            ? container.querySelector(`[data-line="${scrollToLine - offset}"]`)
-            : null);
-        if (el) return el;
-      }
-      return null;
-    };
-    // 렌더링 직후 DOM 반영 전에 requestAnimationFrame으로 대기
-    const raf = requestAnimationFrame(() => {
-      const target = findTarget();
-      if (target) {
-        target.scrollIntoView({ behavior: "smooth", block: "center" });
-        target.classList.add("line-highlight");
-        setTimeout(() => target.classList.remove("line-highlight"), 2000);
-      }
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [rendered, scrollToLine]);
-
   // 헤딩 접기 토글 (노트별 상태 저장)
   useEffect(() => {
     if (!rendered || !bodyRef.current) return;
     return setupFolding(bodyRef.current, path);
   }, [rendered, path]);
+
+  // 렌더링 완료 후 대상 라인으로 스크롤한다. 검색 결과의 줄 번호는 원본 파일 기준이라 앞머리 줄 수를 뺀다.
+  // 저장이나 자동 갱신으로 다시 그렸을 때는 읽던 자리에 둔다. 검색에서 넘어온 것마다 한 번만 옮긴다.
+  const jumpedRef = useRef<string | null>(null);
+  useEffect(() => {
+    const container = bodyRef.current;
+    if (!scrollToLine || !rendered || !content || !container) {
+      jumpedRef.current = null;
+      return;
+    }
+    const jump = `${scrollToLine}:${findQuery ?? ""}`;
+    if (jumpedRef.current === jump) return;
+    // 렌더링 직후 DOM 반영 전에 requestAnimationFrame으로 대기
+    const raf = requestAnimationFrame(() => {
+      jumpedRef.current = jump;
+      const target = elementAtLine(container, Math.max(1, scrollToLine - (content.body_offset ?? 0)));
+      if (!target) return;
+      revealFolded(container, target);
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      target.classList.add("line-highlight");
+      setTimeout(() => target.classList.remove("line-highlight"), 2000);
+      if (findQuery) setSeed((s) => ({ query: findQuery, from: target, seq: (s?.seq ?? 0) + 1 }));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [rendered, scrollToLine, findQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error) return <div className="placeholder">로드 실패: {error}</div>;
   if (!content) return <div className="placeholder">로딩 중…</div>;
@@ -280,7 +303,11 @@ export function Reader({ path, scrollToLine, onOpen }: Props) {
           <pre>{JSON.stringify(content.frontmatter, null, 2)}</pre>
         </details>
       )}
-      <div className="body" ref={bodyRef} onClick={onBodyClick}>{rendered}</div>
+      <div className="body-wrap">
+        <div className="body" ref={bodyRef} onClick={onBodyClick}>{rendered}</div>
+        <EditLayer key={path} path={path} content={content} rendered={rendered} bodyRef={bodyRef} onBusy={onBusy} onSaved={onSaved} />
+      </div>
+      <FindBar key={path} bodyRef={bodyRef} rendered={rendered} seed={seed} />
       {zoom && <Lightbox target={zoom} onClose={() => setZoom(null)} />}
     </article>
   );
