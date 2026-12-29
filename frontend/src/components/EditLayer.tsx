@@ -298,7 +298,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
           setTheirs(known ? { base: source!, start: from!, end: to!, old: now } : null);
           setError(
             known
-              ? "그 사이 이 부분이 파일에서 바뀌어 저장하지 않았습니다. 이 자리에 지금 있는 글입니다."
+              ? "그 사이 이 부분이 파일에서 바뀌어 저장하지 않았습니다. 「내 글로 바꾸기」를 누르면 여기 보이는 글 전체를 바꿉니다."
               : "그 사이 이 부분이 파일에서 바뀌었고 어느 자리인지 확실하지 않아 저장하지 않았습니다. 쓰던 글을 복사해 두고 닫은 뒤 다시 열어 주세요.",
           );
         } else {
