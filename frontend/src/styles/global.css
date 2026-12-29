@@ -2176,7 +2176,7 @@ body:has(.outline-sidebar) .find-bar { right: 264px; }
   border: none;
   border-radius: 7px;
   background: transparent;
-  color: var(--ink-faint);
+  color: var(--ink-soft);
   cursor: pointer;
 }
 .edit-pencil:hover, .edit-pencil:focus-visible { background: var(--accent-soft); color: var(--accent); }
@@ -2214,30 +2214,39 @@ body:has(.outline-sidebar) .find-bar { right: 264px; }
 .edit-actions .edit-save { border-color: var(--accent); color: var(--accent); }
 .edit-actions button:hover, .edit-toast button:hover { background: var(--accent-soft); }
 .edit-actions kbd { margin-left: 4px; color: var(--ink-soft); font: inherit; font-weight: 400; font-size: 12px; }
-.edit-error { flex: 1 1 240px; color: #c0392b; font-size: 13.5px; line-height: 1.5; }
+.edit-error { margin-top: 8px; color: #c0392b; font-size: 13.5px; line-height: 1.5; }
 @media (prefers-color-scheme: dark) { .edit-error { color: #f08a7e; } }
 
-.edit-host-cell {
-  position: absolute;
-  top: -1px;
-  left: -1px;
-  z-index: 30;
-  min-width: calc(100% + 2px);
-  width: max-content;
-  text-align: left;
-}
-.edit-host-cell textarea { min-width: 170px; padding: 7px 10px; line-height: 1.5; }
-.edit-host-cell .edit-actions {
-  justify-content: flex-start;
-  width: max-content;
-  max-width: 340px;
-  margin-top: 4px;
-  padding: 4px;
+.edit-host-cell { position: absolute; inset: -1px; z-index: 30; min-width: 72px; text-align: left; }
+.edit-host-cell textarea { min-height: 100%; padding: 6px 8px; border-radius: 4px; line-height: 1.5; text-align: inherit; }
+.edit-hint { padding: 0 6px; color: var(--ink-soft); font-size: 13px; }
+.edit-theirs {
+  max-height: 180px;
+  margin: 8px 0 0;
+  padding: 9px 12px;
+  overflow: auto;
   border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--surface-raised);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  white-space: pre-wrap;
 }
+.edit-panel {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  z-index: 70;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 8px 10px;
+  transform: translateX(-50%);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-raised);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
+}
+.edit-panel .edit-actions { margin-top: 0; }
+.edit-panel .edit-error { margin: 2px 4px 8px; }
 
 .edit-toast {
   position: fixed;
@@ -2265,3 +2274,12 @@ body:has(.outline-sidebar) .find-bar { right: 264px; }
 
 .reader-controls .doc-star { font-size: 14px; line-height: 1; padding: 4px 8px; }
 .reader-controls .doc-star.on { color: #d49a1f; }
+
+.edit-toast .edit-save { border-color: var(--accent); color: var(--accent); }
+.edit-toast .edit-quiet { border-color: transparent; background: transparent; color: var(--ink-soft); }
+.edit-toast-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+@media (max-width: 760px) {
+  /* 좁은 창에서는 본문 위에 뜨므로 비쳐 보이지 않게 한다 */
+  .reader-controls { opacity: 1; }
+  .edit-toast { width: max-content; }
+}

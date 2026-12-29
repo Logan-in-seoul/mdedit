@@ -96,6 +96,8 @@ function pickedWord(el: Element): { word: string; nth: number; y: number } | nul
 export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }: Props) {
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** 저장이 거절됐을 때 지금 파일의 같은 자리에 있는 글 */
+  const [theirs, setTheirs] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<{ undo: string; text: string; can: boolean } | null>(null);
   const [draft, setDraft] = useState<Draft | null>(() => loadDraft(path));
@@ -119,6 +121,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
     s.el.classList.remove("editing-block", "editing-cell");
     setSession(null);
     setError(null);
+    setTheirs(null);
     onBusy(false);
   }, [onBusy]);
 
@@ -252,12 +255,13 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
   }, [rendered, session, cellElement, openCell]);
 
   const commit = useCallback(
-    async (then?: Target["cell"]) => {
+    async (then?: Target["cell"], over?: string) => {
       const s = sessionRef.current;
       const value = areaRef.current?.value ?? s?.value ?? "";
       if (!s || saving) return;
       nextCell.current = then ?? null;
-      if (value === s.initial) {
+      const old = over ?? s.old;
+      if (value === s.initial && over == null) {
         saveDraft(path, null);
         close();
         return;
@@ -265,19 +269,31 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
       let next = value;
       if (s.cell) {
         const row = sourceMap().tables.get(s.cell.table)![s.cell.row];
-        next = putCell(s.old, cellSpans(s.old, row.column)[s.cell.col], value);
+        const span = cellSpans(old, row.column)[s.cell.col];
+        if (!span) {
+          setTheirs(null);
+          setError("그 사이 이 표의 칸이 바뀌어 넣을 자리가 없습니다. 쓰던 글은 그대로 있습니다.");
+          return;
+        }
+        next = putCell(old, span, value);
       }
       setSaving(true);
       try {
-        const r = await api.saveBlock({ path, start: s.start, end: s.end, old: s.old, new: next });
+        const r = await api.saveBlock({ path, start: s.start, end: s.start + old.split("\n").length - 1, old, new: next });
         saveDraft(path, null);
         close();
         await onSaved(r.file);
         setSaved({ undo: r.undo, text: next ? "저장했습니다" : "지웠습니다", can: true });
       } catch (e) {
         nextCell.current = null;
-        const why = e instanceof ApiError ? e.detail : "저장하지 못했습니다. 앱이 꺼졌는지 확인해 주세요";
-        setError(`${why}. 쓰던 글은 그대로 있습니다.`);
+        if (e instanceof ApiError && e.status === 409) {
+          const now = await api.source(path).then((r) => r.text.split("\n").slice(s.start - 1, s.end).join("\n"), () => null);
+          setTheirs(now);
+          setError("그 사이 이 부분이 파일에서 바뀌어 저장하지 않았습니다. 지금 파일에는 이렇게 있습니다.");
+        } else {
+          const why = e instanceof ApiError ? e.detail : "저장하지 못했습니다. 앱이 꺼졌는지 확인해 주세요";
+          setError(`${why}. 쓰던 글은 그대로 있습니다.`);
+        }
       } finally {
         setSaving(false);
       }
@@ -391,6 +407,32 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
     return { ...c, row: c.row + (back ? -1 : 1), col: back ? row - 1 : 0 };
   };
 
+  const actions = session && (
+    <>
+      {error && (
+        <div className="edit-error" role="alert">
+          {error}
+          {theirs != null && <pre className="edit-theirs">{theirs || "(빈 줄)"}</pre>}
+        </div>
+      )}
+      <div className="edit-actions">
+        {theirs != null ? (
+          <button type="button" className="edit-save" disabled={saving} onClick={() => void commit(undefined, theirs)}>
+            내 글로 바꾸기
+          </button>
+        ) : (
+          <button type="button" className="edit-save" disabled={saving} onClick={() => void commit()}>
+            저장 <kbd>{session.cell ? "Enter" : "⌘ Enter"}</kbd>
+          </button>
+        )}
+        <button type="button" onClick={cancel}>
+          {theirs != null ? "파일 글 두기" : "취소"} <kbd>Esc</kbd>
+        </button>
+        {session.cell && theirs == null && <span className="edit-hint">Tab 옆 칸</span>}
+      </div>
+    </>
+  );
+
   return (
     <>
       {hover && !session && (
@@ -441,18 +483,12 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
                 }
               }}
             />
-            <div className="edit-actions">
-              {error && <span className="edit-error" role="alert">{error}</span>}
-              <button type="button" className="edit-save" disabled={saving} onClick={() => void commit()}>
-                저장 <kbd>{session.cell ? "Enter" : "⌘ Enter"}</kbd>
-              </button>
-              <button type="button" onClick={cancel}>
-                취소 <kbd>Esc</kbd>
-              </button>
-            </div>
+            {!session.cell && actions}
           </>,
           session.host,
         )}
+      {/* 표 칸의 단추는 아래에 둔다. 칸 옆에 두면 견줘 볼 이웃 칸을 가린다 */}
+      {session?.cell && <div className="edit-panel">{actions}</div>}
       {(saved || (draft && !session)) && (
         <div className="edit-toast" role="status">
           {saved ? (
@@ -462,9 +498,11 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
             </>
           ) : (
             <>
-              저장하지 않은 글이 있습니다
-              <button type="button" onClick={resume}>이어 쓰기</button>
-              <button type="button" onClick={() => { saveDraft(path, null); setDraft(null); }}>버리기</button>
+              <span className="edit-toast-text">
+                저장하지 않은 글: 「{draft!.value.replace(/\s+/g, " ").trim().slice(0, 60) || "빈 글"}」
+              </span>
+              <button type="button" className="edit-save" onClick={resume}>이어 쓰기</button>
+              <button type="button" className="edit-quiet" onClick={() => { saveDraft(path, null); setDraft(null); }}>버리기</button>
             </>
           )}
         </div>
