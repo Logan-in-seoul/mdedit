@@ -4,7 +4,7 @@ import { TAG_SEARCH_EVENT, TagSearchDetail } from "./TagChip";
 import { WIKI_OPEN_EVENT, WikiOpenDetail } from "./WikiLink";
 
 interface Props {
-  onSelect: (virtualPath: string, line?: number) => void;
+  onSelect: (virtualPath: string, line?: number, query?: string) => void;
   selected: string | null;
 }
 
@@ -485,7 +485,9 @@ export function FlatList({ onSelect, selected }: Props) {
               className={`flatlist-row ${hit.path === selected ? "selected" : ""}`}
               onClick={() => {
                 api.usage(hit.path, "search");
-                onSelect(hit.path, hit.line);
+                // 찾던 말을 넘겨 문서 안에서도 표시한다. 조건(tag: 등)과 정규식은 본문에 그대로 나오지 않는다.
+                const words = regexMode ? "" : filter.split(/\s+/).filter((t) => !/^(tag|path|type):/i.test(t)).join(" ").trim();
+                onSelect(hit.path, hit.line, words || undefined);
               }}
               title={hit.path}
             >

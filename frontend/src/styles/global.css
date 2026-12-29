@@ -2110,3 +2110,53 @@ body.reading-active .outline-toggle {
     right: 16px;
   }
 }
+
+/* ============ 문서 안 찾기 ============ */
+::highlight(find) { background: var(--mark-bg); color: var(--mark-ink); }
+::highlight(find-current) { background: var(--accent); color: #fff; }
+@media (prefers-color-scheme: dark) {
+  ::highlight(find-current) { color: #10131a; }
+}
+
+.find-bar {
+  position: fixed;
+  top: 52px;
+  right: 24px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 6px 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
+}
+body:has(.outline-sidebar) .find-bar { right: 264px; }
+.find-bar input {
+  width: 200px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+.find-count { min-width: 44px; text-align: right; color: var(--ink-soft); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.find-bar button {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 14px;
+  cursor: pointer;
+}
+.find-bar button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+.find-bar button:disabled { opacity: 0.35; cursor: default; }
+@media (max-width: 760px) {
+  .find-bar, body:has(.outline-sidebar) .find-bar { left: 12px; right: 12px; }
+  .find-bar input { flex: 1; width: auto; min-width: 0; }
+}
+@media print { .find-bar { display: none; } }

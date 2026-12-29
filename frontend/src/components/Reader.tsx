@@ -5,6 +5,7 @@ import { revealFolded, setupFolding } from "../lib/fold";
 import { elementAtLine } from "../lib/lines";
 import { hasScheme, isMarkdownHref, resolveRelative } from "../lib/links";
 import { slugify } from "../lib/outline";
+import { FindBar, type FindSeed } from "./FindBar";
 import { Lightbox, type ZoomTarget } from "./Lightbox";
 
 /** 블록 하나를 비교할 열쇠. 글자와 그림 주소(문서 판 표시는 뗀다)를 합친다. */
@@ -25,11 +26,13 @@ function clock(d: Date): string {
 interface Props {
   path: string;
   scrollToLine?: number | null;
+  /** 목록 검색에서 넘어왔을 때 찾던 말 */
+  findQuery?: string | null;
   /** 본문 안의 다른 문서 링크를 눌렀을 때 */
   onOpen?: (path: string) => void;
 }
 
-export function Reader({ path, scrollToLine, onOpen }: Props) {
+export function Reader({ path, scrollToLine, findQuery, onOpen }: Props) {
   const [content, setContent] = useState<FileContent | null>(null);
   const [rendered, setRendered] = useState<React.ReactElement | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +45,7 @@ export function Reader({ path, scrollToLine, onOpen }: Props) {
   const prevKeysRef = useRef<Set<string> | null>(null);
   const [changed, setChanged] = useState<HTMLElement[]>([]);
   const changeCursor = useRef(0);
+  const [seed, setSeed] = useState<FindSeed | null>(null);
   const [zoom, setZoom] = useState<ZoomTarget | null>(null);
 
   useEffect(() => {
@@ -55,6 +59,7 @@ export function Reader({ path, scrollToLine, onOpen }: Props) {
     prevKeysRef.current = null;
     setChanged([]);
     setZoom(null);
+    setSeed(null);
     api
       .file(path)
       .then(async (c) => {
@@ -231,9 +236,10 @@ export function Reader({ path, scrollToLine, onOpen }: Props) {
       target.scrollIntoView({ behavior: "smooth", block: "center" });
       target.classList.add("line-highlight");
       setTimeout(() => target.classList.remove("line-highlight"), 2000);
+      if (findQuery) setSeed((s) => ({ query: findQuery, from: target, seq: (s?.seq ?? 0) + 1 }));
     });
     return () => cancelAnimationFrame(raf);
-  }, [rendered, scrollToLine]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rendered, scrollToLine, findQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error) return <div className="placeholder">로드 실패: {error}</div>;
   if (!content) return <div className="placeholder">로딩 중…</div>;
@@ -270,6 +276,7 @@ export function Reader({ path, scrollToLine, onOpen }: Props) {
         </details>
       )}
       <div className="body" ref={bodyRef} onClick={onBodyClick}>{rendered}</div>
+      <FindBar key={path} bodyRef={bodyRef} rendered={rendered} seed={seed} />
       {zoom && <Lightbox target={zoom} onClose={() => setZoom(null)} />}
     </article>
   );
