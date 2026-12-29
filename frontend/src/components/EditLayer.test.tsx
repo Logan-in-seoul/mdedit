@@ -89,7 +89,7 @@ it("자리를 모르면 바꾸기를 내놓지 않는다", async () => {
 
 it("저장하지 않은 글이 길면 잘린 것을 표시하고, 이어 쓰면 글 전체가 열린다", async () => {
   const long = "가나다라 ".repeat(20).trim();
-  localStorage.setItem("mdedit:draft:v://a.md", JSON.stringify([{ target: { kind: "block", start: 5, end: 5, old: "글 하나" }, value: long, near: ["", "| 가 | 나 |"], total: 1 }]));
+  localStorage.setItem("mdedit:draft:v://a.md", JSON.stringify([{ target: { kind: "block", start: 5, end: 5, old: "글 하나" }, value: long, id: "a", near: ["", "| 가 | 나 |"], total: 1 }]));
   Element.prototype.scrollIntoView = vi.fn();
   render(<Page />);
   expect(screen.getByText(/저장하지 않은 글/).textContent).toMatch(/…」$/);
@@ -112,7 +112,7 @@ it("저장이 도는 동안에는 글을 받지 않고, 거절되면 다시 받�
 });
 
 it("남겨 둔 글은 다른 자리를 고치고 닫아도 그대로다", async () => {
-  const kept = { target: { kind: "block", start: 5, end: 5, old: "글 하나" }, value: "길게 쓴 초안", near: ["", "| 가 | 나 |"], total: 1 };
+  const kept = { target: { kind: "block", start: 5, end: 5, old: "글 하나" }, value: "길게 쓴 초안", id: "a", near: ["", "| 가 | 나 |"], total: 1 };
   localStorage.setItem("mdedit:draft:v://a.md", JSON.stringify([kept]));
   render(<Page />);
   fireEvent.dblClick(screen.getByText("2"));

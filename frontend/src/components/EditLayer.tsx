@@ -147,12 +147,8 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
           );
         const value = kept?.value ?? initial;
         const { kind, start, end, cell } = want;
-        const draft = newDraft({ kind, start, end, old, cell }, lines, at0, value);
-        if (kept) {
-          // 줄 번호가 달라졌을 수 있어 지금 자리로 옮겨 적는다
-          putDraft(path, kept, null);
-          putDraft(path, draft, value);
-        }
+        const draft = newDraft({ kind, start, end, old, cell }, lines, at0, value, kept?.id);
+        if (kept) putDraft(path, draft, value); // 줄 번호가 달라졌을 수 있어 지금 자리로 옮겨 적는다
         const at = opt.pick ? nthIndex(value, opt.pick.word, opt.pick.nth) : -1;
         const select: [number, number] =
           at >= 0 ? [at, at + opt.pick!.word.length] : want.cell ? [0, value.length] : [value.length, value.length];

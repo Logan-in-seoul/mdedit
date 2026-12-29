@@ -23,10 +23,10 @@ it("하나뿐인 글은 앞뒤가 바뀌어도 찾는다", () => {
   const one = newDraft({ kind: "block", start: 2, end: 2, old: "둘" }, ["하나", "둘", "셋"], 1, "x");
   expect(placeOf(one, ["고침", "더함", "둘", "고침"])).toBe(2);
 });
-it("줄 번호와 글이 같아도 앞뒤가 다르면 다른 자리로 둔다", () => {
+it("번호가 다른 글은 같은 자리여도 건드리지 않는다", () => {
+  const other = newDraft(target, twins, 10, "나중 글");
   putDraft("p", d, "나에 쓴 글");
-  putDraft("p", { ...d, near: ["|---|---|", "## 나"] }, "가에 쓴 글");
-  expect(loadDrafts("p").map((x) => x.value)).toEqual(["나에 쓴 글", "가에 쓴 글"]);
-  putDraft("p", d, null);
-  expect(loadDrafts("p").map((x) => x.value)).toEqual(["가에 쓴 글"]);
+  putDraft("p", other, "나중 글");
+  putDraft("p", other, null);
+  expect(loadDrafts("p").map((x) => x.value)).toEqual(["나에 쓴 글"]);
 });

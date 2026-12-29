@@ -11,6 +11,7 @@ export interface Target {
 }
 
 export interface Draft {
+  id: string;
   target: Target;
   value: string;
   /** 고치던 자리 바로 앞뒤 글 */
@@ -28,6 +29,7 @@ export function loadDrafts(path: string): Draft[] {
       ? list.filter(
           (d) =>
             typeof d?.value === "string" &&
+            typeof d.id === "string" &&
             typeof d.target?.old === "string" &&
             Array.isArray(d.near) &&
             typeof d.total === "number",
@@ -38,14 +40,9 @@ export function loadDrafts(path: string): Draft[] {
   }
 }
 
-function sameDraft(a: Draft, b: Draft): boolean {
-  const key = (d: Draft) => JSON.stringify([d.target.kind, d.target.start, d.target.old, d.target.cell?.col, d.near]);
-  return key(a) === key(b);
-}
-
-/** d 자리의 글을 value로 남긴다. null이면 지운다. 다른 자리의 글은 그대로다. */
+/** d의 글을 value로 남긴다. null이면 지운다. 번호가 다른 글은 건드리지 않는다. */
 export function putDraft(path: string, d: Draft, value: string | null): void {
-  const list = loadDrafts(path).filter((x) => !sameDraft(x, d));
+  const list = loadDrafts(path).filter((x) => x.id !== d.id);
   if (value != null) list.push({ ...d, value });
   try {
     if (list.length) localStorage.setItem(draftKey(path), JSON.stringify(list));
@@ -68,8 +65,9 @@ function spotsOf(lines: string[], old: string): number[] {
 }
 
 /** lines는 본문의 줄, at은 고치는 글이 시작하는 자리(0부터) */
-export function newDraft(target: Target, lines: string[], at: number, value: string): Draft {
+export function newDraft(target: Target, lines: string[], at: number, value: string, id?: string): Draft {
   return {
+    id: id ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`,
     target,
     value,
     near: nearLines(lines, at, target.old.split("\n").length),
