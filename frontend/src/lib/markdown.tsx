@@ -4,6 +4,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkFrontmatter from "remark-frontmatter";
+import { remarkShowBrokenFrontmatter } from "./frontmatter";
 import remarkMath from "remark-math";
 import remarkRehype from "remark-rehype";
 import rehypeRaw from "rehype-raw";
@@ -133,6 +134,7 @@ const sanitizeSchema = {
 const processor = unified()
   .use(remarkParse)
   .use(remarkFrontmatter, ["yaml"])
+  .use(remarkShowBrokenFrontmatter)
   .use(remarkGfm)
   .use(remarkMath)
   .use(remarkRehype, { allowDangerousHtml: true })
