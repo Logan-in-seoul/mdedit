@@ -245,11 +245,19 @@ export function Reader({ path, scrollToLine, findQuery, onOpen }: Props) {
   }, [rendered, path]);
 
   // 렌더링 완료 후 대상 라인으로 스크롤한다. 검색 결과의 줄 번호는 원본 파일 기준이라 앞머리 줄 수를 뺀다.
+  // 저장이나 자동 갱신으로 다시 그렸을 때는 읽던 자리에 둔다. 검색에서 넘어온 것마다 한 번만 옮긴다.
+  const jumpedRef = useRef<string | null>(null);
   useEffect(() => {
     const container = bodyRef.current;
-    if (!scrollToLine || !rendered || !content || !container) return;
+    if (!scrollToLine || !rendered || !content || !container) {
+      jumpedRef.current = null;
+      return;
+    }
+    const jump = `${scrollToLine}:${findQuery ?? ""}`;
+    if (jumpedRef.current === jump) return;
     // 렌더링 직후 DOM 반영 전에 requestAnimationFrame으로 대기
     const raf = requestAnimationFrame(() => {
+      jumpedRef.current = jump;
       const target = elementAtLine(container, Math.max(1, scrollToLine - (content.body_offset ?? 0)));
       if (!target) return;
       revealFolded(container, target);
