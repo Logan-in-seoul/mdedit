@@ -88,7 +88,7 @@ it("자리를 모르면 바꾸기를 내놓지 않는다", async () => {
 
 it("저장하지 않은 글이 길면 잘린 것을 표시하고, 이어 쓰면 글 전체가 열린다", async () => {
   const long = "가나다라 ".repeat(20).trim();
-  localStorage.setItem("mdedit:draft:v://a.md", JSON.stringify({ target: { kind: "block", start: 5, end: 5, old: "글 하나" }, value: long }));
+  localStorage.setItem("mdedit:draft:v://a.md", JSON.stringify([{ target: { kind: "block", start: 5, end: 5, old: "글 하나" }, value: long, near: ["---", "| 가 | 나 |"] }]));
   Element.prototype.scrollIntoView = vi.fn();
   render(<Page />);
   expect(screen.getByText(/저장하지 않은 글/).textContent).toMatch(/…」$/);
@@ -108,4 +108,27 @@ it("저장이 도는 동안에는 글을 받지 않고, 거절되면 다시 받�
   fail(new Error("x"));
   await waitFor(() => expect(area.readOnly).toBe(false));
   expect(area.value).toBe("하나");
+});
+
+it("남겨 둔 글은 다른 자리를 고치고 닫아도 그대로다", async () => {
+  const kept = { target: { kind: "block", start: 5, end: 5, old: "글 하나" }, value: "길게 쓴 초안", near: ["---", "| 가 | 나 |"] };
+  localStorage.setItem("mdedit:draft:v://a.md", JSON.stringify([kept]));
+  render(<Page />);
+  fireEvent.dblClick(screen.getByText("2"));
+  const area = await screen.findByLabelText("표 칸 고치기");
+  fireEvent.input(area, { target: { value: "다른 글" } });
+  expect(localStorage.getItem("mdedit:draft:v://a.md")).toContain("길게 쓴 초안");
+  fireEvent.keyDown(area, { key: "Escape" });
+  expect(JSON.parse(localStorage.getItem("mdedit:draft:v://a.md")!)).toEqual([kept]);
+});
+
+it("Esc로 닫아도 쓴 글을 되살릴 수 있다", async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  render(<Page />);
+  fireEvent.dblClick(screen.getByText("글 하나"));
+  const area = await screen.findByLabelText("문단 고치기");
+  fireEvent.input(area, { target: { value: "길게 쓴 글" } });
+  fireEvent.keyDown(area, { key: "Escape" });
+  fireEvent.click(await screen.findByText("되살리기"));
+  expect(((await screen.findByLabelText("문단 고치기")) as HTMLTextAreaElement).value).toBe("길게 쓴 글");
 });
