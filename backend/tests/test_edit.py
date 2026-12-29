@@ -272,3 +272,17 @@ def test_failed_index_leaves_old_search_rows(vault, tmp_path_factory, monkeypatc
     db = ix.get_db()
     assert not db.in_transaction
     assert db.execute("SELECT text FROM lines_fts WHERE path = 'v://a.md'").fetchall() == [("하나",)]
+
+
+@pytest.mark.parametrize("head", ["title: [안 닫힘", "a: b: c", "날짜: 2026-13-45", "\t탭: 1"])
+def test_broken_front_matter_still_opens_and_can_be_fixed(vault, head):
+    f = vault / "a.md"
+    f.write_text("첫 문단\n\n둘째\n")
+    c = TestClient(app, raise_server_exceptions=False)
+    broken = f"---\n{head}\n---"
+    r = put(c, 1, 1, src(c), broken)
+    assert (r.status_code, f.read_text()) == (200, broken + "\n\n둘째\n")
+    seen = c.get("/api/file", params={"path": "v://a.md"})
+    assert seen.status_code == 200
+    assert (seen.json()["body"], seen.json()["body_offset"]) == (broken + "\n\n둘째", 0)
+    assert put(c, 1, 3, src(c), "---\ntitle: 됨\n---").json()["file"]["frontmatter"] == {"title": "됨"}

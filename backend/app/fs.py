@@ -218,9 +218,13 @@ def read_file(virtual: str, config: AppConfig) -> FileContent:
     # 읽기 전에 시각을 본다. 읽은 뒤에 보면 그 사이 쓰인 글을 놓치고도 새 판으로 안다.
     stat = path.stat()
     raw = path.read_text(encoding="utf-8")
-    post = frontmatter.loads(raw)
-    fm = dict(post.metadata) if post.metadata else None
-    body = post.content
+    try:
+        post = frontmatter.loads(raw)
+        fm = dict(post.metadata) if post.metadata else None
+        body = post.content
+    except Exception:
+        # 앞머리가 깨진 문서(따옴표가 안 닫힘, 없는 날짜). 열어야 고칠 수 있으므로 통째로 본문으로 보인다.
+        fm, body = None, raw.strip()
     return FileContent(
         path=virtual,
         title=_extract_title(body),
