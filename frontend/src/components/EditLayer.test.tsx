@@ -333,3 +333,14 @@ it("맨 위에 빈 줄이 늘어 줄 번호가 밀렸으면 열지 않는다", a
   fireEvent.dblClick(screen.getByText("다음"));
   expect(await screen.findByText(/문서가 막 바뀌어/)).toBeInTheDocument();
 });
+
+it("여는 사이 다른 칸을 눌러도 처음 누른 칸 하나만 열린다", async () => {
+  vi.spyOn(api, "source").mockResolvedValue({ text: TWINS });
+  const page = render(<Doc raw={TWINS} />);
+  fireEvent.dblClick(screen.getByTestId("c11-1"));
+  fireEvent.dblClick(screen.getByTestId("c5-0"));
+  await screen.findByLabelText("표 칸 고치기");
+  await new Promise((done) => setTimeout(done, 30));
+  expect(page.container.querySelectorAll(".edit-host")).toHaveLength(1);
+  expect(screen.getByTestId("c11-1").querySelector("textarea")).not.toBeNull();
+});

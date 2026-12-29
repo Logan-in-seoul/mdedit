@@ -88,6 +88,8 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
   const [hover, setHover] = useState<{ el: HTMLElement; top: number } | null>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const savingRef = useRef(false);
+  /** 파일을 읽어 오는 중. 그 사이 다른 칸을 눌러도 칸이 둘 열리지 않게 한다. */
+  const openingRef = useRef(false);
   const sessionRef = useRef<Session | null>(null);
   sessionRef.current = session;
   const mapRef = useRef<{ body: string; map: SourceMap } | null>(null);
@@ -124,7 +126,8 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
 
   const open = useCallback(
     async (el: HTMLElement, want: Omit<Target, "old">, opt: { kept?: Draft; pick?: ReturnType<typeof pickedWord> } = {}) => {
-      if (sessionRef.current) return;
+      if (sessionRef.current || openingRef.current) return;
+      openingRef.current = true;
       onBusy(true);
       try {
         const { text } = await api.source(path);
@@ -172,10 +175,14 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
         window.getSelection()?.removeAllRanges();
         setHover(null);
         setSaved(null);
-        setSession({ ...want, base: text, old, draft, el, host, initial, value, select, y: opt.pick?.y ?? null });
+        const next = { ...want, base: text, old, draft, el, host, initial, value, select, y: opt.pick?.y ?? null };
+        sessionRef.current = next;
+        setSession(next);
       } catch (e) {
         onBusy(false);
         setSaved({ undo: "", text: `열지 못했습니다: ${e instanceof Error ? e.message : e}`, can: false });
+      } finally {
+        openingRef.current = false;
       }
     },
     [path, content.body, offset, onBusy, onSaved, sourceMap],
