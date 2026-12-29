@@ -344,3 +344,11 @@ it("여는 사이 다른 칸을 눌러도 처음 누른 칸 하나만 열린다"
   expect(page.container.querySelectorAll(".edit-host")).toHaveLength(1);
   expect(screen.getByTestId("c11-1").querySelector("textarea")).not.toBeNull();
 });
+
+it("BOM으로 시작하는 문서도 연다", async () => {
+  // 서버는 끝의 U+0085는 떼고 앞의 BOM은 둔다
+  vi.spyOn(api, "source").mockResolvedValue({ text: "\ufeff첫 글\n\n다음\u0085\n" });
+  render(<Doc raw={"\ufeff첫 글\n\n다음"} />);
+  fireEvent.dblClick(screen.getByText("다음"));
+  expect(await screen.findByLabelText("문단 고치기")).toBeInTheDocument();
+});
