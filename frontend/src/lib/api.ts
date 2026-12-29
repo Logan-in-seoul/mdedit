@@ -90,7 +90,39 @@ async function json<T>(url: string, method = "GET"): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** 서버가 준 까닭을 그대로 보여 줄 수 있는 오류 */
+export class ApiError extends Error {
+  constructor(public status: number, public detail: string) {
+    super(detail);
+  }
+}
+
+async function send<T>(method: string, url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const detail = await res.json().then((d) => d?.detail, () => null);
+    throw new ApiError(res.status, typeof detail === "string" ? detail : `저장하지 못했습니다 (${res.status})`);
+  }
+  return (await res.json()) as T;
+}
+
+export interface EditResponse {
+  file: FileContent;
+  undo: string;
+}
+
 export const api = {
+  /** 앞머리까지 든 원본. 고칠 줄을 여기서 떼어 쓴다. */
+  source: (virtualPath: string) =>
+    json<{ text: string }>(`/api/file/source?path=${encodeURIComponent(virtualPath)}`),
+  saveBlock: (edit: { path: string; start: number; end: number; old: string; new: string }) =>
+    send<EditResponse>("PUT", "/api/file/block", edit),
+  undoEdit: (path: string, token: string) =>
+    send<EditResponse>("POST", "/api/file/undo", { path, token }),
   health: () => json<{ status: string }>("/api/health"),
   config: () => json<ConfigResponse>("/api/config"),
   tree: () => json<FileNode[]>("/api/tree"),

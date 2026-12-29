@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, FileContent } from "../lib/api";
 import { renderMarkdown } from "../lib/markdown";
 import { revealFolded, setupFolding } from "../lib/fold";
 import { elementAtLine } from "../lib/lines";
 import { hasScheme, isMarkdownHref, resolveRelative } from "../lib/links";
 import { slugify } from "../lib/outline";
+import { EditLayer } from "./EditLayer";
 import { FindBar, type FindSeed } from "./FindBar";
 import { Lightbox, type ZoomTarget } from "./Lightbox";
 
@@ -46,6 +47,24 @@ export function Reader({ path, scrollToLine, findQuery, onOpen }: Props) {
   const [changed, setChanged] = useState<HTMLElement[]>([]);
   const changeCursor = useRef(0);
   const [seed, setSeed] = useState<FindSeed | null>(null);
+  // 고치는 동안에는 자동 갱신이 입력 칸을 지우지 않게 멈춘다
+  const editingRef = useRef(false);
+  const onBusy = useCallback((busy: boolean) => {
+    editingRef.current = busy;
+  }, []);
+  const pathRef = useRef(path);
+  pathRef.current = path;
+  const onSaved = useCallback(
+    async (c: FileContent) => {
+      const node = await renderMarkdown(c.body, { docPath: c.path, assetVersion: c.mtime });
+      if (pathRef.current !== c.path) return;
+      mtimeRef.current = c.mtime;
+      refreshedRef.current = true; // 읽던 자리를 그대로 둔다
+      setContent(c);
+      setRendered(node);
+    },
+    [],
+  );
   const [zoom, setZoom] = useState<ZoomTarget | null>(null);
 
   useEffect(() => {
@@ -83,7 +102,7 @@ export function Reader({ path, scrollToLine, findQuery, onOpen }: Props) {
     let cancelled = false;
     let busy = false;
     const check = async () => {
-      if (busy || document.hidden || mtimeRef.current == null) return;
+      if (busy || editingRef.current || document.hidden || mtimeRef.current == null) return;
       busy = true;
       try {
         const { mtime } = await api.mtime(path);
@@ -91,7 +110,7 @@ export function Reader({ path, scrollToLine, findQuery, onOpen }: Props) {
         const c = await api.peek(path);
         if (cancelled) return;
         const node = await renderMarkdown(c.body, { docPath: path, assetVersion: c.mtime });
-        if (cancelled) return;
+        if (cancelled || editingRef.current) return;
         mtimeRef.current = c.mtime;
         refreshedRef.current = true;
         const body = bodyRef.current;
@@ -275,7 +294,10 @@ export function Reader({ path, scrollToLine, findQuery, onOpen }: Props) {
           <pre>{JSON.stringify(content.frontmatter, null, 2)}</pre>
         </details>
       )}
-      <div className="body" ref={bodyRef} onClick={onBodyClick}>{rendered}</div>
+      <div className="body-wrap">
+        <div className="body" ref={bodyRef} onClick={onBodyClick}>{rendered}</div>
+        <EditLayer key={path} path={path} content={content} rendered={rendered} bodyRef={bodyRef} onBusy={onBusy} onSaved={onSaved} />
+      </div>
       <FindBar key={path} bodyRef={bodyRef} rendered={rendered} seed={seed} />
       {zoom && <Lightbox target={zoom} onClose={() => setZoom(null)} />}
     </article>

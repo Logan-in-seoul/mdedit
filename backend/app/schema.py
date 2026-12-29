@@ -75,6 +75,29 @@ class SearchResponse(BaseModel):
     truncated_reason: str | None = None
 
 
+class SourceResponse(BaseModel):
+    path: str
+    text: str  # 앞머리까지 든 원본. 줄 끝만 \n으로 맞춘다
+
+
+class BlockEdit(BaseModel):
+    path: str
+    start: int = Field(ge=1)  # 원본 파일의 줄 번호(1부터, 양 끝 포함)
+    end: int = Field(ge=1)
+    old: str  # 화면이 보고 있던 원본 글. 파일과 다르면 쓰지 않는다
+    new: str
+
+
+class UndoRequest(BaseModel):
+    path: str
+    token: str
+
+
+class EditResponse(BaseModel):
+    file: FileContent
+    undo: str
+
+
 class OpenRequest(BaseModel):
     abs_path: str
 

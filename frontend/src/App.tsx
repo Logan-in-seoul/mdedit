@@ -41,6 +41,9 @@ function readCollapsed(): boolean {
 const SHORTCUTS: [string, string][] = [
   ["Ctrl K", "빠른 열기"],
   ["Ctrl F", "이 문서에서 찾기"],
+  ["두 번 누르기", "문단·표 칸 고치기"],
+  ["Ctrl Enter", "고친 글 저장"],
+  ["Ctrl Z", "저장 되돌리기"],
   ["/", "검색창으로"],
   ["Ctrl [  Ctrl ]", "이전·다음 문서"],
   ["Ctrl \\", "사이드바 접기"],

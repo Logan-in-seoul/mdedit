@@ -114,7 +114,7 @@ def _run_server(config, port: int) -> None:
     import uvicorn
 
     import app.index as fts_index
-    from app.main import app as fastapi_app, set_config
+    from app.main import app as fastapi_app, guard_host, set_config
 
     set_config(config)
     state_env = os.environ.get("MDEDIT_STATE_DIR")
@@ -131,6 +131,7 @@ def _run_server(config, port: int) -> None:
             logger.warning("FTS5 index refresh failed: %s", exc)
 
     threading.Thread(target=_background_index, daemon=True).start()
+    guard_host(HOST)
     uvicorn.run(fastapi_app, host=HOST, port=port, log_level="info")
 
 
