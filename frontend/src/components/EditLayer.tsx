@@ -8,29 +8,14 @@ import { RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } 
 import { createPortal } from "react-dom";
 import { api, ApiError, FileContent } from "../lib/api";
 import { blockAt, cellSpans, mapSource, nthIndex, putCell, showCell, SourceMap } from "../lib/blocks";
+import { loadDrafts, newDraft, placeOf, putDraft, type Draft, type Target } from "../lib/drafts";
 import { elementAtLine } from "../lib/lines";
-
-interface Target {
-  kind: "block" | "cell";
-  /** 원본 파일 줄 번호 */
-  start: number;
-  end: number;
-  /** 지금 파일에 있는 글 */
-  old: string;
-  /** 표 칸이면 표 시작 줄(본문 기준)과 행·칸 번호 */
-  cell?: { table: number; row: number; col: number };
-}
-
-interface Draft {
-  target: Target;
-  value: string;
-  /** 고치던 자리 바로 앞뒤 글. 같은 줄이 여럿일 때 이어 쓸 자리를 가린다. */
-  near: [string, string];
-}
 
 interface Session extends Target {
   /** 열 때 받은 원본 전체. 서버가 이것과 지금 파일을 견줘 자리를 찾는다. */
   base: string;
+  /** 쓰던 글을 남길 자리 */
+  draft: Draft;
   el: HTMLElement;
   host: HTMLElement;
   initial: string;
@@ -50,43 +35,8 @@ interface Props {
   onSaved: (file: FileContent) => Promise<void>;
 }
 
-const draftKey = (path: string) => `mdedit:draft:${path}`;
 /** 두 번 눌러도 고치기로 넘어가지 않는 것: 누르는 일이 따로 있거나 다른 문서의 글이다 */
 const NO_EDIT = "a, button, summary, input, .embed-block, .mermaid, figure, video, .edit-host";
-
-function loadDrafts(path: string): Draft[] {
-  try {
-    const list = JSON.parse(localStorage.getItem(draftKey(path)) || "[]");
-    return Array.isArray(list)
-      ? list.filter((d) => typeof d?.value === "string" && typeof d.target?.old === "string" && Array.isArray(d.near))
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-function sameSpot(a: Target, b: Target): boolean {
-  return a.start === b.start && a.old === b.old && a.cell?.col === b.cell?.col && a.kind === b.kind;
-}
-
-/** 자리마다 따로 둔다. 다른 문단을 고쳐도 남겨 둔 글은 그대로다. */
-function putDraft(path: string, target: Target, next: Draft | null): void {
-  const rest = loadDrafts(path).filter((d) => !sameSpot(d.target, target));
-  const list = next ? [...rest, next] : rest;
-  try {
-    if (list.length) localStorage.setItem(draftKey(path), JSON.stringify(list));
-    else localStorage.removeItem(draftKey(path));
-  } catch {
-    /* 저장이 막혀도 고치기는 된다 */
-  }
-}
-
-/** start(0부터)에서 count줄 앞뒤로 가장 가까운 글 줄 */
-function nearLines(lines: string[], start: number, count: number): [string, string] {
-  const up = lines.slice(0, start).reverse().find((l) => l.trim()) ?? "";
-  const down = lines.slice(start + count).find((l) => l.trim()) ?? "";
-  return [up.trim(), down.trim()];
-}
 
 /** 알림에 보일 앞부분. 잘랐으면 잘랐다고 보인다. */
 function excerpt(text: string): string {
@@ -165,7 +115,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
   );
 
   const open = useCallback(
-    async (el: HTMLElement, want: Omit<Target, "old">, opt: { value?: string; pick?: ReturnType<typeof pickedWord> } = {}) => {
+    async (el: HTMLElement, want: Omit<Target, "old">, opt: { kept?: Draft; pick?: ReturnType<typeof pickedWord> } = {}) => {
       if (sessionRef.current) return;
       onBusy(true);
       try {
@@ -184,8 +134,25 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
           const span = cellSpans(old, row.column)[want.cell.col];
           initial = showCell(old.slice(span.from, span.to));
         }
-        const kept = loadDrafts(path).find((d) => sameSpot(d.target, { ...want, old }));
-        const value = opt.value ?? kept?.value ?? initial;
+        const lines = text.split("\n").slice(offset);
+        const at0 = want.start - offset - 1;
+        const kept =
+          opt.kept ??
+          loadDrafts(path).find(
+            (d) =>
+              d.target.kind === want.kind &&
+              d.target.cell?.col === want.cell?.col &&
+              d.target.old === old &&
+              placeOf(d, lines) === at0,
+          );
+        const value = kept?.value ?? initial;
+        const { kind, start, end, cell } = want;
+        const draft = newDraft({ kind, start, end, old, cell }, lines, at0, value);
+        if (kept) {
+          // 줄 번호가 달라졌을 수 있어 지금 자리로 옮겨 적는다
+          putDraft(path, kept, null);
+          putDraft(path, draft, value);
+        }
         const at = opt.pick ? nthIndex(value, opt.pick.word, opt.pick.nth) : -1;
         const select: [number, number] =
           at >= 0 ? [at, at + opt.pick!.word.length] : want.cell ? [0, value.length] : [value.length, value.length];
@@ -201,7 +168,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
         window.getSelection()?.removeAllRanges();
         setHover(null);
         setSaved(null);
-        setSession({ ...want, base: text, old, el, host, initial, value, select, y: opt.pick?.y ?? null });
+        setSession({ ...want, base: text, old, draft, el, host, initial, value, select, y: opt.pick?.y ?? null });
       } catch (e) {
         onBusy(false);
         setSaved({ undo: "", text: `열지 못했습니다: ${e instanceof Error ? e.message : e}`, can: false });
@@ -296,7 +263,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
       nextCell.current = then ?? null;
       const { base, start, end, old } = over ?? s;
       if (value === s.initial && !over) {
-        putDraft(path, s, null);
+        putDraft(path, s.draft, null);
         close();
         return;
       }
@@ -317,7 +284,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
       setSaving(true);
       try {
         const r = await api.saveBlock({ path, start, end, base, new: next });
-        putDraft(path, s, null);
+        putDraft(path, s.draft, null);
         close();
         await onSaved(r.file);
         setSaved({ undo: r.undo, text: next ? "저장했습니다" : "지웠습니다", can: true });
@@ -345,19 +312,14 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
     [close, onSaved, path, sourceMap],
   );
 
-  const draftOf = (s: Session, value: string): Draft => {
-    const { kind, start, end, old, cell } = s;
-    return { target: { kind, start, end, old, cell }, value, near: nearLines(s.base.split("\n"), start - 1, end - start + 1) };
-  };
-
   // Esc는 닫기만 한다. 쓴 글이 있으면 되살릴 길을 남긴다.
   const cancel = () => {
     const s = sessionRef.current;
     if (!s || savingRef.current) return;
     const value = areaRef.current?.value ?? "";
-    putDraft(path, s, null);
+    putDraft(path, s.draft, null);
     close();
-    if (value !== s.initial) setSaved({ undo: "", text: `저장하지 않고 닫았습니다: 「${excerpt(value)}」`, can: false, closed: draftOf(s, value) });
+    if (value !== s.initial) setSaved({ undo: "", text: `저장하지 않고 닫았습니다: 「${excerpt(value)}」`, can: false, closed: { ...s.draft, value } });
   };
 
   const undo = useCallback(async () => {
@@ -421,34 +383,21 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
   }, [session]);
 
   const resume = (d: Draft) => {
-    const { target, value, near } = d;
-    const lines = content.body.split("\n");
-    const oldLines = target.old.split("\n");
-    // 그 사이 글이 늘거나 줄었을 수 있어 옛 글과 앞뒤 글이 모두 맞는 자리를 찾는다. 여럿이면 어디인지 모른다.
-    const spots = lines
-      .map((_, i) => i)
-      .filter((i) => oldLines.every((l, k) => (lines[i + k] ?? "").trimEnd() === l.trimEnd()));
-    const fit = spots.filter((i) => {
-      const [up, down] = nearLines(lines, i, oldLines.length);
-      return (up === near[0] || (i === 0 && offset > 0)) && down === near[1];
-    });
-    const at = spots.length === 1 ? spots[0] : fit.length === 1 ? fit[0] : -1;
+    const { target, value } = d;
+    const at = placeOf(d, content.body.split("\n"));
     const el = at < 0 ? null : elementAtLine(bodyRef.current!, at + 1);
     const start = at + 1 + offset;
     const cell = target.cell && { ...target.cell, table: target.cell.table + start - target.start };
     const place = !el ? null : cell ? cellElement(cell) : topBlock(bodyRef.current!, el);
     if (place) {
-      putDraft(path, target, null);
       place.scrollIntoView({ block: "center" });
-      const next = { kind: target.kind, start, end: start + oldLines.length - 1, cell };
-      putDraft(path, { ...next, old: target.old }, { target: { ...next, old: target.old }, value, near });
-      void open(place, next, { value });
+      void open(place, { kind: target.kind, start, end: start + target.old.split("\n").length - 1, cell }, { kept: d });
       return;
     }
     // 고치던 자리를 모른다. 글이라도 건진다. 복사가 막히면 초안을 남겨 둔다.
     void navigator.clipboard?.writeText(value).then(
       () => {
-        putDraft(path, target, null);
+        putDraft(path, d, null);
         setDrafts(loadDrafts(path));
         setSaved({ undo: "", text: "고치던 자리를 찾지 못해, 쓰던 글을 복사해 두었습니다", can: false });
       },
@@ -518,7 +467,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
               aria-label={session.cell ? "표 칸 고치기" : "문단 고치기"}
               onInput={(e) => {
                 fit();
-                putDraft(path, session, draftOf(session, e.currentTarget.value));
+                putDraft(path, session.draft, e.currentTarget.value);
               }}
               onKeyDown={(e) => {
                 // 한글을 조합하는 중의 Enter. 사파리 계열은 조합이 끝난 뒤 229로 보낸다.
@@ -564,7 +513,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
                 저장하지 않은 글: 「{excerpt(draft!.value)}」{drafts.length > 1 && ` 외 ${drafts.length - 1}건`}
               </span>
               <button type="button" className="edit-save" onClick={() => resume(draft!)}>이어 쓰기</button>
-              <button type="button" className="edit-quiet" onClick={() => { putDraft(path, draft!.target, null); setDrafts(loadDrafts(path)); }}>버리기</button>
+              <button type="button" className="edit-quiet" onClick={() => { putDraft(path, draft!, null); setDrafts(loadDrafts(path)); }}>버리기</button>
             </>
           )}
         </div>

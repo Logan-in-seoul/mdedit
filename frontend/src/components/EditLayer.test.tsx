@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { api, ApiError, type FileContent } from "../lib/api";
+import { cellSpans, mapSource } from "../lib/blocks";
 import { EditLayer } from "./EditLayer";
 
 const RAW = "---\na: 1\n---\n\n글 하나\n\n| 가 | 나 |\n|---|---|\n| 1 | 2 |";
@@ -88,7 +89,7 @@ it("자리를 모르면 바꾸기를 내놓지 않는다", async () => {
 
 it("저장하지 않은 글이 길면 잘린 것을 표시하고, 이어 쓰면 글 전체가 열린다", async () => {
   const long = "가나다라 ".repeat(20).trim();
-  localStorage.setItem("mdedit:draft:v://a.md", JSON.stringify([{ target: { kind: "block", start: 5, end: 5, old: "글 하나" }, value: long, near: ["---", "| 가 | 나 |"] }]));
+  localStorage.setItem("mdedit:draft:v://a.md", JSON.stringify([{ target: { kind: "block", start: 5, end: 5, old: "글 하나" }, value: long, near: ["", "| 가 | 나 |"], total: 1 }]));
   Element.prototype.scrollIntoView = vi.fn();
   render(<Page />);
   expect(screen.getByText(/저장하지 않은 글/).textContent).toMatch(/…」$/);
@@ -111,7 +112,7 @@ it("저장이 도는 동안에는 글을 받지 않고, 거절되면 다시 받�
 });
 
 it("남겨 둔 글은 다른 자리를 고치고 닫아도 그대로다", async () => {
-  const kept = { target: { kind: "block", start: 5, end: 5, old: "글 하나" }, value: "길게 쓴 초안", near: ["---", "| 가 | 나 |"] };
+  const kept = { target: { kind: "block", start: 5, end: 5, old: "글 하나" }, value: "길게 쓴 초안", near: ["", "| 가 | 나 |"], total: 1 };
   localStorage.setItem("mdedit:draft:v://a.md", JSON.stringify([kept]));
   render(<Page />);
   fireEvent.dblClick(screen.getByText("2"));
@@ -131,4 +132,77 @@ it("Esc로 닫아도 쓴 글을 되살릴 수 있다", async () => {
   fireEvent.keyDown(area, { key: "Escape" });
   fireEvent.click(await screen.findByText("되살리기"));
   expect(((await screen.findByLabelText("문단 고치기")) as HTMLTextAreaElement).value).toBe("길게 쓴 글");
+});
+
+// 똑같은 행이 두 구역에 있는 문서
+const TWINS = "## A\n\n| 날짜 | 상태 |\n|---|---|\n| 확인 | 대기 |\n\n## B\n\n| 날짜 | 상태 |\n|---|---|\n| 확인 | 대기 |";
+function Doc({ raw }: { raw: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const lines = raw.split("\n");
+  const map = mapSource(raw);
+  return (
+    <div className="main">
+      <div ref={ref}>
+        {map.blocks.map((b) =>
+          b.type === "table" ? (
+            <table key={b.start} data-line={b.start}>
+              <tbody>
+                {map.tables.get(b.start)!.map((r) => (
+                  <tr key={r.line} data-line={r.line}>
+                    {cellSpans(lines[r.line - 1]).map((c, i) => (
+                      <td key={i} data-testid={`c${r.line}-${i}`}>{lines[r.line - 1].slice(c.from, c.to)}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p key={b.start} data-line={b.start}>{lines.slice(b.start - 1, b.end).join("\n")}</p>
+          ),
+        )}
+      </div>
+      <EditLayer
+        path="v://t.md"
+        content={{ ...content, body: raw, body_offset: 0 }}
+        rendered="x"
+        bodyRef={ref}
+        onBusy={() => {}}
+        onSaved={async () => {}}
+      />
+    </div>
+  );
+}
+
+async function leaveDraftInB() {
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.spyOn(api, "source").mockResolvedValue({ text: TWINS });
+  const page = render(<Doc raw={TWINS} />);
+  fireEvent.dblClick(screen.getByTestId("c11-1"));
+  fireEvent.input(await screen.findByLabelText("표 칸 고치기"), { target: { value: "B에 쓴 글" } });
+  page.unmount();
+}
+
+it("고치던 행이 바뀌면 남겨 둔 글을 쌍둥이 행에 잇지 않는다", async () => {
+  await leaveDraftInB();
+  const copy = vi.fn(async () => {});
+  Object.assign(navigator, { clipboard: { writeText: copy } });
+  const now = TWINS.split("\n").slice(0, 10).concat("| 남이 바꾼 행 | 끝 |").join("\n");
+  vi.spyOn(api, "source").mockResolvedValue({ text: now });
+  render(<Doc raw={now} />);
+  fireEvent.click(screen.getByText("이어 쓰기"));
+  await waitFor(() => expect(copy).toHaveBeenCalledWith("B에 쓴 글"));
+  expect(screen.queryByLabelText("표 칸 고치기")).toBeNull();
+});
+
+it("위에 줄이 늘어 쌍둥이가 옛 줄 번호에 와도 남겨 둔 글을 넣지 않는다", async () => {
+  await leaveDraftInB();
+  const now = "1\n\n2\n\n3\n\n" + TWINS;
+  vi.spyOn(api, "source").mockResolvedValue({ text: now });
+  render(<Doc raw={now} />);
+  fireEvent.dblClick(screen.getByTestId("c11-1"));
+  const a = (await screen.findByLabelText("표 칸 고치기")) as HTMLTextAreaElement;
+  expect(a.value).toBe("대기");
+  fireEvent.keyDown(a, { key: "Escape" });
+  fireEvent.dblClick(screen.getByTestId("c17-1"));
+  expect(((await screen.findByLabelText("표 칸 고치기")) as HTMLTextAreaElement).value).toBe("B에 쓴 글");
 });
