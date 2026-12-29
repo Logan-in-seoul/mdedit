@@ -2245,7 +2245,7 @@ body:has(.outline-sidebar) .find-bar { right: 264px; }
   background: var(--surface-raised);
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
 }
-.edit-panel .edit-actions { margin-top: 0; }
+.edit-panel .edit-actions { flex-wrap: nowrap; margin-top: 0; white-space: nowrap; }
 .edit-panel .edit-error { margin: 2px 4px 8px; }
 
 .edit-toast {

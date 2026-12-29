@@ -70,3 +70,13 @@ it("저장이 거절되면 쓰던 글을 두고 지금 파일 글을 보인다",
   expect(area.value).toBe("내 글");
   expect(localStorage.getItem("mdedit:draft:v://a.md")).toContain("내 글");
 });
+
+it("저장하지 않은 글이 길면 잘린 것을 표시하고, 이어 쓰면 글 전체가 열린다", async () => {
+  const long = "가나다라 ".repeat(20).trim();
+  localStorage.setItem("mdedit:draft:v://a.md", JSON.stringify({ target: { kind: "block", start: 5, end: 5, old: "글 하나" }, value: long }));
+  Element.prototype.scrollIntoView = vi.fn();
+  render(<Page />);
+  expect(screen.getByText(/저장하지 않은 글/).textContent).toMatch(/…」$/);
+  fireEvent.click(screen.getByText("이어 쓰기"));
+  expect(((await screen.findByLabelText("문단 고치기")) as HTMLTextAreaElement).value).toBe(long);
+});

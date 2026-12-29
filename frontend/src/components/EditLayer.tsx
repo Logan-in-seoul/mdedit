@@ -68,6 +68,12 @@ function saveDraft(path: string, d: Draft | null): void {
   }
 }
 
+/** 알림에 보일 앞부분. 잘랐으면 잘랐다고 보인다. */
+function excerpt(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > 40 ? `${flat.slice(0, 40).trimEnd()}…` : flat || "빈 글";
+}
+
 /** 본문 바로 아래에서 이 요소가 든 블록 */
 function topBlock(body: HTMLElement, el: Element): HTMLElement | null {
   let t: Element | null = el;
@@ -502,7 +508,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
           ) : (
             <>
               <span className="edit-toast-text">
-                저장하지 않은 글: 「{draft!.value.replace(/\s+/g, " ").trim().slice(0, 60) || "빈 글"}」
+                저장하지 않은 글: 「{excerpt(draft!.value)}」
               </span>
               <button type="button" className="edit-save" onClick={resume}>이어 쓰기</button>
               <button type="button" className="edit-quiet" onClick={() => { saveDraft(path, null); setDraft(null); }}>버리기</button>
