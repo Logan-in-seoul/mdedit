@@ -120,18 +120,30 @@ it("남겨 둔 글은 다른 자리를 고치고 닫아도 그대로다", async 
   fireEvent.input(area, { target: { value: "다른 글" } });
   expect(localStorage.getItem("mdedit:draft:v://a.md")).toContain("길게 쓴 초안");
   fireEvent.keyDown(area, { key: "Escape" });
-  expect(JSON.parse(localStorage.getItem("mdedit:draft:v://a.md")!)).toEqual([kept]);
+  const left = JSON.parse(localStorage.getItem("mdedit:draft:v://a.md")!);
+  expect(left.map((d: { value: string }) => d.value)).toEqual(["길게 쓴 초안", "다른 글"]);
+  expect(left[0]).toEqual(kept);
 });
 
-it("Esc로 닫아도 쓴 글을 되살릴 수 있다", async () => {
+it("Esc로 닫은 글은 다른 문단을 고치거나 문서를 떠나도 남는다", async () => {
   Element.prototype.scrollIntoView = vi.fn();
-  render(<Page />);
+  const page = render(<Page />);
   fireEvent.dblClick(screen.getByText("글 하나"));
   const area = await screen.findByLabelText("문단 고치기");
   fireEvent.input(area, { target: { value: "길게 쓴 글" } });
   fireEvent.keyDown(area, { key: "Escape" });
-  fireEvent.click(await screen.findByText("되살리기"));
-  expect(((await screen.findByLabelText("문단 고치기")) as HTMLTextAreaElement).value).toBe("길게 쓴 글");
+  fireEvent.dblClick(screen.getByText("2"));
+  fireEvent.keyDown(await screen.findByLabelText("표 칸 고치기"), { key: "Escape" });
+  page.unmount();
+  render(<Page />);
+  fireEvent.click(screen.getByText("이어 쓰기"));
+  const again = (await screen.findByLabelText("문단 고치기")) as HTMLTextAreaElement;
+  expect(again.value).toBe("길게 쓴 글");
+  // 이어 쓰던 글을 손대지 않고 닫아도 남는다
+  fireEvent.keyDown(again, { key: "Escape" });
+  expect(screen.getByText("이어 쓰기")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("버리기"));
+  expect(localStorage.getItem("mdedit:draft:v://a.md")).toBeNull();
 });
 
 // 똑같은 행이 두 구역에 있는 문서
@@ -191,6 +203,7 @@ it("고치던 행이 바뀌면 남겨 둔 글을 쌍둥이 행에 잇지 않는�
   render(<Doc raw={now} />);
   fireEvent.click(screen.getByText("이어 쓰기"));
   await waitFor(() => expect(copy).toHaveBeenCalledWith("B에 쓴 글"));
+  expect(localStorage.getItem("mdedit:draft:v://t.md")).toContain("B에 쓴 글");
   expect(screen.queryByLabelText("표 칸 고치기")).toBeNull();
 });
 

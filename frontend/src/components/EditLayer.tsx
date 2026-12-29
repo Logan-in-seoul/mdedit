@@ -75,7 +75,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
   /** 저장이 거절됐을 때 지금 파일의 같은 자리에 있는 글 */
   const [theirs, setTheirs] = useState<{ base: string; start: number; end: number; old: string } | null>(null);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState<{ undo: string; text: string; can: boolean; closed?: Draft } | null>(null);
+  const [saved, setSaved] = useState<{ undo: string; text: string; can: boolean } | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>(() => loadDrafts(path));
   const draft = drafts[0] ?? null;
   const [hover, setHover] = useState<{ el: HTMLElement; top: number } | null>(null);
@@ -312,14 +312,13 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
     [close, onSaved, path, sourceMap],
   );
 
-  // Esc는 닫기만 한다. 쓴 글이 있으면 되살릴 길을 남긴다.
+  // Esc는 닫기만 한다. 쓴 글은 남겨 두고 「이어 쓰기·버리기」로 알린다.
   const cancel = () => {
     const s = sessionRef.current;
     if (!s || savingRef.current) return;
-    const value = areaRef.current?.value ?? "";
-    putDraft(path, s.draft, null);
+    const value = areaRef.current?.value ?? s.value;
+    putDraft(path, s.draft, value === s.initial ? null : value);
     close();
-    if (value !== s.initial) setSaved({ undo: "", text: `저장하지 않고 닫았습니다: 「${excerpt(value)}」`, can: false, closed: { ...s.draft, value } });
   };
 
   const undo = useCallback(async () => {
@@ -394,14 +393,11 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
       void open(place, { kind: target.kind, start, end: start + target.old.split("\n").length - 1, cell }, { kept: d });
       return;
     }
-    // 고치던 자리를 모른다. 글이라도 건진다. 복사가 막히면 초안을 남겨 둔다.
+    // 고치던 자리를 모른다. 글을 복사해 주되, 버리기를 누를 때까지 지우지는 않는다.
+    const tell = (text: string) => setSaved({ undo: "", text, can: false });
     void navigator.clipboard?.writeText(value).then(
-      () => {
-        putDraft(path, d, null);
-        setDrafts(loadDrafts(path));
-        setSaved({ undo: "", text: "고치던 자리를 찾지 못해, 쓰던 글을 복사해 두었습니다", can: false });
-      },
-      () => setSaved({ undo: "", text: "고치던 자리를 찾지 못했습니다. 글은 남겨 두었습니다", can: false }),
+      () => tell("고치던 자리를 찾지 못해, 쓰던 글을 복사했습니다. 버리기를 누를 때까지 글은 남아 있습니다"),
+      () => tell("고치던 자리를 찾지 못했습니다. 글은 남겨 두었습니다"),
     );
   };
 
@@ -501,11 +497,6 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
             <>
               {saved.text}
               {saved.can && <button type="button" onClick={() => void undo()}>되돌리기</button>}
-              {saved.closed && (
-                <button type="button" className="edit-save" onClick={() => { const d = saved.closed!; setSaved(null); resume(d); }}>
-                  되살리기
-                </button>
-              )}
             </>
           ) : (
             <>
