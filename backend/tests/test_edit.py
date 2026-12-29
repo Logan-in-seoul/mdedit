@@ -224,3 +224,14 @@ def test_desktop_and_server_both_guard_host():
     for p in ("backend/app/__main__.py", "desktop/main.py"):
         src = (root / p).read_text(encoding="utf-8")
         assert src.index("guard_host(") < src.index("uvicorn.run(")
+
+
+def test_two_writes_in_one_second_are_seen(vault):
+    f = vault / "a.md"
+    f.write_text("하나\n")
+    os.utime(f, (1000, 1000.25))
+    c = TestClient(app)
+    shown = c.get("/api/file", params={"path": "v://a.md"}).json()["mtime"]
+    f.write_text("둘\n")
+    os.utime(f, (1000, 1000.75))
+    assert c.get("/api/file/mtime", params={"path": "v://a.md"}).json()["mtime"] != shown

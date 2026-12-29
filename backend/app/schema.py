@@ -38,7 +38,7 @@ class FileContent(BaseModel):
     title: str | None = None
     frontmatter: dict | None = None
     body: str
-    mtime: int
+    mtime: float  # 같은 초에 두 번 쓰인 것도 가르게 소수까지 둔다
     size: int
     reading: ReadingStats | None = None
     # 본문 첫 줄 앞에 있는 원본 줄 수(앞머리와 빈 줄). 원본 줄 번호 = 본문 줄 번호 + body_offset

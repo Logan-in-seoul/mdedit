@@ -215,24 +215,25 @@ def read_file(virtual: str, config: AppConfig) -> FileContent:
         path = resolve_virtual_path(virtual, config)
     if not path.is_file():
         raise FileNotFoundInVault(f"file not found: {virtual}")
+    # 읽기 전에 시각을 본다. 읽은 뒤에 보면 그 사이 쓰인 글을 놓치고도 새 판으로 안다.
+    stat = path.stat()
     raw = path.read_text(encoding="utf-8")
     post = frontmatter.loads(raw)
     fm = dict(post.metadata) if post.metadata else None
     body = post.content
-    stat = path.stat()
     return FileContent(
         path=virtual,
         title=_extract_title(body),
         frontmatter=fm,
         body=body,
-        mtime=int(stat.st_mtime),
+        mtime=stat.st_mtime,
         size=stat.st_size,
         reading=compute_reading_stats(body),
         body_offset=body_offset(raw, body),
     )
 
 
-def file_mtime(virtual: str, config: AppConfig) -> int:
+def file_mtime(virtual: str, config: AppConfig) -> float:
     """본문을 읽지 않고 수정 시각만 본다. 열린 문서의 자동 갱신 확인용."""
     if virtual.startswith(EXTERNAL_SCHEME):
         path = resolve_external(virtual)
@@ -240,7 +241,7 @@ def file_mtime(virtual: str, config: AppConfig) -> int:
         path = resolve_virtual_path(virtual, config)
     if not path.is_file():
         raise FileNotFoundInVault(f"file not found: {virtual}")
-    return int(path.stat().st_mtime)
+    return path.stat().st_mtime
 
 
 def _is_excluded(name: str, patterns: list[str]) -> bool:

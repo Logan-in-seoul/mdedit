@@ -140,7 +140,7 @@ def asset(path: str | None = Query(None), abs: str | None = Query(None)) -> File
 
 
 @app.get("/api/file/mtime")
-def file_mtime_endpoint(path: str = Query(...)) -> dict[str, int]:
+def file_mtime_endpoint(path: str = Query(...)) -> dict[str, float]:
     try:
         return {"mtime": file_mtime(path, get_config())}
     except FileNotFoundInVault as exc:
