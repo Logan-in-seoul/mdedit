@@ -34,7 +34,8 @@ describe("putCell", () => {
 
 describe("putCell은 무엇을 써도 칸 수를 지킨다", () => {
   const rows = ["|1|2|", "| 1 | 2 |", "1 | 2", "1|2"];
-  const values = ["C:\\", "a\\|b", "a\\\\|b", "|", "\\", "\\\\", "", "x|", "`a|b`", "줄\n둘"];
+  const values = ["C:\\", "a\\|b", "a\\\\|b", "|", "\\", "\\\\", "", "x|", "`a|b`", "줄\n둘",
+    "- 할 일", "> 인용", "# 제목", "1. 하나", "2) 둘", "```", "<div>", "* 별", "***", "~~~", "[^1]: 주", "[a]: b", "---", ":-"];
   for (const row of rows)
     for (const v of values)
       for (const i of [0, 1])
@@ -52,6 +53,7 @@ describe("putCell은 무엇을 써도 칸 수를 지킨다", () => {
           // 화면을 그리는 해석기도 두 칸으로 본다
           const table = mapSource(`| h | h |\n|---|---|\n${next}`);
           expect(table.tables.get(1)).toHaveLength(2);
+          expect(table.blocks).toHaveLength(1);
         });
 });
 

@@ -94,7 +94,9 @@ export function putCell(row: string, span: CellSpan, value: string, column = 0):
   }
   // 빈 칸 `||`이나 역빗금으로 끝난 글은 다음 막대에 붙으면 안 된다
   const pad = tail.startsWith("|") && (span.from === span.to || safe.endsWith("\\")) ? " " : "";
-  return head + safe + pad + tail;
+  // 바깥 막대가 없는 표의 첫 칸이 목록이나 제목 표시로 시작하면 그 행이 표에서 떨어져 나간다
+  const bar = head.slice(column).trim() === "" && /^([-+*>#<`~=:[]|\d+[.)])/.test(safe) ? "| " : "";
+  return head + bar + safe + pad + tail;
 }
 
 /** 행이 old에서 now로 바뀐 뒤에도 col번째가 같은 칸인지. 칸 수가 다르거나, 그 칸과 다른 칸이 함께 바뀌었으면 모른다. */
