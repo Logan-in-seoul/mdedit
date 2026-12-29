@@ -13,6 +13,8 @@ export interface FileContent {
   mtime: number;
   size: number;
   reading?: { words: number; characters: number; minutes: number } | null;
+  /** 본문 첫 줄 앞에 있는 원본 줄 수. 검색 결과의 줄 번호는 원본 기준이다. */
+  body_offset?: number;
 }
 
 export interface FileEntry {

@@ -41,6 +41,8 @@ class FileContent(BaseModel):
     mtime: int
     size: int
     reading: ReadingStats | None = None
+    # 본문 첫 줄 앞에 있는 원본 줄 수(앞머리와 빈 줄). 원본 줄 번호 = 본문 줄 번호 + body_offset
+    body_offset: int = 0
 
 
 FileNode.model_rebuild()

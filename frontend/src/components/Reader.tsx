@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, FileContent } from "../lib/api";
 import { renderMarkdown } from "../lib/markdown";
-import { setupFolding } from "../lib/fold";
+import { revealFolded, setupFolding } from "../lib/fold";
+import { elementAtLine } from "../lib/lines";
 import { hasScheme, isMarkdownHref, resolveRelative } from "../lib/links";
 import { slugify } from "../lib/outline";
 import { Lightbox, type ZoomTarget } from "./Lightbox";
@@ -212,39 +213,27 @@ export function Reader({ path, scrollToLine, onOpen }: Props) {
     if (next) onOpen?.(next);
   };
 
-  // 렌더링 완료 후 대상 라인으로 스크롤한다
-  useEffect(() => {
-    if (!scrollToLine || !rendered || !bodyRef.current) return;
-    // data-line 정확 일치 → 인접 라인 순으로 후보 탐색
-    const container = bodyRef.current;
-    const findTarget = () => {
-      for (let offset = 0; offset <= 5; offset++) {
-        const el =
-          container.querySelector(`[data-line="${scrollToLine + offset}"]`) ??
-          (offset > 0
-            ? container.querySelector(`[data-line="${scrollToLine - offset}"]`)
-            : null);
-        if (el) return el;
-      }
-      return null;
-    };
-    // 렌더링 직후 DOM 반영 전에 requestAnimationFrame으로 대기
-    const raf = requestAnimationFrame(() => {
-      const target = findTarget();
-      if (target) {
-        target.scrollIntoView({ behavior: "smooth", block: "center" });
-        target.classList.add("line-highlight");
-        setTimeout(() => target.classList.remove("line-highlight"), 2000);
-      }
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [rendered, scrollToLine]);
-
   // 헤딩 접기 토글 (노트별 상태 저장)
   useEffect(() => {
     if (!rendered || !bodyRef.current) return;
     return setupFolding(bodyRef.current, path);
   }, [rendered, path]);
+
+  // 렌더링 완료 후 대상 라인으로 스크롤한다. 검색 결과의 줄 번호는 원본 파일 기준이라 앞머리 줄 수를 뺀다.
+  useEffect(() => {
+    const container = bodyRef.current;
+    if (!scrollToLine || !rendered || !content || !container) return;
+    // 렌더링 직후 DOM 반영 전에 requestAnimationFrame으로 대기
+    const raf = requestAnimationFrame(() => {
+      const target = elementAtLine(container, Math.max(1, scrollToLine - (content.body_offset ?? 0)));
+      if (!target) return;
+      revealFolded(container, target);
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      target.classList.add("line-highlight");
+      setTimeout(() => target.classList.remove("line-highlight"), 2000);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [rendered, scrollToLine]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error) return <div className="placeholder">로드 실패: {error}</div>;
   if (!content) return <div className="placeholder">로딩 중…</div>;

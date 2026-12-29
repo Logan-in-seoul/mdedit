@@ -199,6 +199,15 @@ def compute_reading_stats(body: str) -> ReadingStats:
     return ReadingStats(words=words, characters=characters, minutes=minutes)
 
 
+def body_offset(raw: str, body: str) -> int:
+    """본문 첫 줄 앞에 있는 원본 줄 수. frontmatter 라이브러리는 본문 앞뒤 공백을 떼고 준다."""
+    end = len(raw.rstrip())
+    start = end - len(body)
+    if start < 0 or raw[start:end] != body:
+        return 0
+    return raw.count("\n", 0, start)
+
+
 def read_file(virtual: str, config: AppConfig) -> FileContent:
     if virtual.startswith(EXTERNAL_SCHEME):
         path = resolve_external(virtual)
@@ -219,6 +228,7 @@ def read_file(virtual: str, config: AppConfig) -> FileContent:
         mtime=int(stat.st_mtime),
         size=stat.st_size,
         reading=compute_reading_stats(body),
+        body_offset=body_offset(raw, body),
     )
 
 
