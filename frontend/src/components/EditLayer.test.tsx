@@ -53,6 +53,7 @@ it("한글을 조합하는 중의 Enter는 저장하지 않는다", async () => 
   const area = (await screen.findByLabelText("표 칸 고치기")) as HTMLTextAreaElement;
   area.value = "이십";
   fireEvent.keyDown(area, { key: "Enter", isComposing: true });
+  fireEvent.keyDown(area, { key: "Enter", keyCode: 229 });
   expect(save).not.toHaveBeenCalled();
   fireEvent.keyDown(area, { key: "Enter" });
   await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ start: 9, end: 9, new: "| 1 | 이십 |" })));
@@ -79,4 +80,18 @@ it("저장하지 않은 글이 길면 잘린 것을 표시하고, 이어 쓰면 
   expect(screen.getByText(/저장하지 않은 글/).textContent).toMatch(/…」$/);
   fireEvent.click(screen.getByText("이어 쓰기"));
   expect(((await screen.findByLabelText("문단 고치기")) as HTMLTextAreaElement).value).toBe(long);
+});
+
+it("저장이 도는 동안에는 글을 받지 않고, 거절되면 다시 받는다", async () => {
+  let fail!: (e: Error) => void;
+  vi.spyOn(api, "saveBlock").mockReturnValue(new Promise((_, no) => (fail = no)));
+  render(<Page />);
+  fireEvent.dblClick(screen.getByText("글 하나"));
+  const area = (await screen.findByLabelText("문단 고치기")) as HTMLTextAreaElement;
+  fireEvent.input(area, { target: { value: "하나" } });
+  fireEvent.keyDown(area, { key: "Enter", metaKey: true });
+  expect(area.readOnly).toBe(true);
+  fail(new Error("x"));
+  await waitFor(() => expect(area.readOnly).toBe(false));
+  expect(area.value).toBe("하나");
 });

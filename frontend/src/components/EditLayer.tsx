@@ -109,6 +109,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
   const [draft, setDraft] = useState<Draft | null>(() => loadDraft(path));
   const [hover, setHover] = useState<{ el: HTMLElement; top: number } | null>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
+  const savingRef = useRef(false);
   const sessionRef = useRef<Session | null>(null);
   sessionRef.current = session;
   const mapRef = useRef<{ body: string; map: SourceMap } | null>(null);
@@ -264,7 +265,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
     async (then?: Target["cell"], over?: string) => {
       const s = sessionRef.current;
       const value = areaRef.current?.value ?? s?.value ?? "";
-      if (!s || saving) return;
+      if (!s || savingRef.current) return;
       nextCell.current = then ?? null;
       const old = over ?? s.old;
       if (value === s.initial && over == null) {
@@ -283,6 +284,9 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
         }
         next = putCell(old, span, value, row.column);
       }
+      // 저장이 도는 동안 친 글은 파일에도 초안에도 안 남으므로 잠근다
+      savingRef.current = true;
+      if (areaRef.current) areaRef.current.readOnly = true;
       setSaving(true);
       try {
         const r = await api.saveBlock({ path, start: s.start, end: s.start + old.split("\n").length - 1, old, new: next });
@@ -301,10 +305,12 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
           setError(`${why}. 쓰던 글은 그대로 있습니다.`);
         }
       } finally {
+        savingRef.current = false;
+        if (areaRef.current) areaRef.current.readOnly = false;
         setSaving(false);
       }
     },
-    [close, onSaved, path, saving, sourceMap],
+    [close, onSaved, path, sourceMap],
   );
 
   const cancel = useCallback(() => {
@@ -474,7 +480,8 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
                 saveDraft(path, { target: { kind, start, end, old, cell }, value: e.currentTarget.value });
               }}
               onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return; // 한글을 조합하는 중의 Enter
+                // 한글을 조합하는 중의 Enter. 사파리 계열은 조합이 끝난 뒤 229로 보낸다.
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 const mod = e.metaKey || e.ctrlKey;
                 if (e.key === "Escape") {
                   e.preventDefault();
