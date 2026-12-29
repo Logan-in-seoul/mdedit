@@ -35,3 +35,22 @@ it("검색에서 넘어온 자리로는 한 번만 옮기고, 저장한 뒤에�
   page.rerender(<Reader path="v://r.md" scrollToLine={3} />);
   await waitFor(() => expect(seen).toEqual(["첫 글", "둘째 글"]));
 });
+
+it("깨진 앞머리를 보이고 그 자리에서 통째로 고친다", async () => {
+  const broken = "---\ntitle: [안 닫힘\ntags: 가\n---";
+  const raw = `${broken}\n\n둘째 글`;
+  vi.spyOn(api, "file").mockResolvedValue(file(raw, 1));
+  vi.spyOn(api, "source").mockResolvedValue({ text: raw });
+  const save = vi.spyOn(api, "saveBlock").mockResolvedValue({ file: file("둘째 글", 2), undo: "t" });
+  const page = render(<Reader path="v://r.md" />);
+  expect(await screen.findByText(/앞머리를 읽지 못해/)).toBeInTheDocument();
+  const pre = page.container.querySelector(".body pre")!;
+  expect(pre.textContent).toContain("title: [안 닫힘");
+  fireEvent.dblClick(pre);
+  const area = (await screen.findByLabelText("문단 고치기")) as HTMLTextAreaElement;
+  expect(area.value).toBe(broken);
+  fireEvent.input(area, { target: { value: "---\ntitle: 됨\n---" } });
+  fireEvent.keyDown(area, { key: "Enter", metaKey: true });
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ start: 1, end: 4, new: "---\ntitle: 됨\n---" })));
+  await waitFor(() => expect(screen.queryByText(/앞머리를 읽지 못해/)).toBeNull());
+});

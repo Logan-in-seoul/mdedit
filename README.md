@@ -17,11 +17,11 @@ Claude 통합·Tauri 셸은 Phase 2 이후에 추가된다.
 
 ## 저장 전 원본 되살리기
 
-저장하거나 되돌리기 직전의 문서를 `~/.local/share/mdedit/backups/` 아래에 문서와 같은 경로로 남긴다. 이름은 저장한 시각이다. 쓰는 중에 전원이 끊겨 문서가 깨졌거나, 앱을 껐다 켜서 「되돌리기」를 쓸 수 없을 때 여기서 꺼낸다.
+저장하거나 되돌리기 직전의 문서를 `~/.local/share/mdedit/backups/` 아래에 문서와 같은 경로로 남긴다. 이름은 저장한 시각(UTC, 끝에 Z)이고, `ls -lt`가 현지 시각과 함께 새것부터 보인다. 끝에 Z가 없는 이름은 현지 시각이다. 쓰는 중에 전원이 끊겨 문서가 깨졌거나, 앱을 껐다 켜서 「되돌리기」를 쓸 수 없을 때 여기서 꺼낸다.
 
 ```bash
-ls ~/.local/share/mdedit/backups/Users/me/notes/할일.md/
-cp ~/.local/share/mdedit/backups/Users/me/notes/할일.md/20261230-031502-123456.md ~/notes/할일.md
+ls -lt ~/.local/share/mdedit/backups/Users/me/notes/할일.md/
+cp ~/.local/share/mdedit/backups/Users/me/notes/할일.md/20261229-181502-123456Z.md ~/notes/할일.md
 ```
 
 문서마다 최근 20개, 모두 합해 2,000개와 200MB까지 두고 오래된 것부터 지운다. 원본을 남기지 못하면(디스크가 가득 참 등) 저장도 하지 않는다. `MDEDIT_STATE_DIR`을 정했으면 그 아래 `backups/`에 있다.
