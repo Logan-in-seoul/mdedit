@@ -219,3 +219,17 @@ it("위에 줄이 늘어 쌍둥이가 옛 줄 번호에 와도 남겨 둔 글을
   fireEvent.dblClick(screen.getByTestId("c17-1"));
   expect(((await screen.findByLabelText("표 칸 고치기")) as HTMLTextAreaElement).value).toBe("B에 쓴 글");
 });
+
+it("그 사이 표에 열이 늘면 옆 칸을 덮는 바꾸기를 내놓지 않는다", async () => {
+  const raw = "| a | b |\n|---|---|\n| 1 | 2 |";
+  vi.spyOn(api, "source").mockResolvedValue({ text: raw });
+  const source = "| a | n | b |\n|---|---|---|\n| 1 | 새값 | 2 |";
+  vi.spyOn(api, "saveBlock").mockRejectedValue(new ApiError(409, "x", { message: "x", source, start: 3, end: 3 }));
+  render(<Doc raw={raw} />);
+  fireEvent.dblClick(screen.getByTestId("c3-1"));
+  const area = await screen.findByLabelText("표 칸 고치기");
+  fireEvent.input(area, { target: { value: "99" } });
+  fireEvent.keyDown(area, { key: "Enter" });
+  await screen.findByRole("alert");
+  expect(screen.queryByText("내 글로 바꾸기")).toBeNull();
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockAt, cellSpans, mapSource, nthIndex, putCell, showCell } from "./blocks";
+import { blockAt, cellSpans, mapSource, nthIndex, putCell, sameCell, showCell } from "./blocks";
 
 const cells = (row: string, col = 0) => cellSpans(row, col).map((s) => row.slice(s.from, s.to));
 
@@ -73,4 +73,11 @@ it("nthIndex는 같은 낱말 가운데 누른 것을 고른다", () => {
   expect(nthIndex("가 나 가", "가", 1)).toBe(4);
   expect(nthIndex("가 나 가", "가", 9)).toBe(4);
   expect(nthIndex("가", "다", 0)).toBe(-1);
+});
+
+it("sameCell은 열이 늘거나 자리가 바뀐 행을 같은 칸으로 보지 않는다", () => {
+  expect(sameCell("| 1 | 2 |", "| 1 | 5 |", 1)).toBe(true);
+  expect(sameCell("| 1 | 2 |", "| 9 | 2 |", 1)).toBe(true);
+  expect(sameCell("| 1 | 2 |", "| 1 | 새값 | 2 |", 1)).toBe(false);
+  expect(sameCell("| 1 | 2 |", "| 2 | 1 |", 1)).toBe(false);
 });

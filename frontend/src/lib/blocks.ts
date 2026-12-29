@@ -97,6 +97,15 @@ export function putCell(row: string, span: CellSpan, value: string, column = 0):
   return head + safe + pad + tail;
 }
 
+/** 행이 old에서 now로 바뀐 뒤에도 col번째가 같은 칸인지. 칸 수가 다르거나, 그 칸과 다른 칸이 함께 바뀌었으면 모른다. */
+export function sameCell(old: string, now: string, col: number, column = 0): boolean {
+  const cells = (row: string) => cellSpans(row, column).map((c) => row.slice(c.from, c.to));
+  const a = cells(old);
+  const b = cells(now);
+  if (a.length !== b.length || col >= a.length) return false;
+  return a[col] === b[col] || a.every((c, i) => i === col || c === b[i]);
+}
+
 /** 원본에서 word가 nth번째로 나오는 자리. 없으면 있는 것 가운데 마지막, 아예 없으면 -1. */
 export function nthIndex(text: string, word: string, nth: number): number {
   if (!word) return -1;

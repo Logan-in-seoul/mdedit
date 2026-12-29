@@ -7,7 +7,7 @@
 import { RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, ApiError, FileContent } from "../lib/api";
-import { blockAt, cellSpans, mapSource, nthIndex, putCell, showCell, SourceMap } from "../lib/blocks";
+import { blockAt, cellSpans, mapSource, nthIndex, putCell, sameCell, showCell, SourceMap } from "../lib/blocks";
 import { loadDrafts, newDraft, placeOf, putDraft, type Draft, type Target } from "../lib/drafts";
 import { elementAtLine } from "../lib/lines";
 
@@ -292,8 +292,10 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
         nextCell.current = null;
         if (e instanceof ApiError && e.conflict) {
           const { source, start: from, end: to } = e.conflict;
-          const known = source != null && from != null && to != null && (!s.cell || from === to);
-          setTheirs(known ? { base: source, start: from, end: to, old: source.split("\n").slice(from - 1, to).join("\n") } : null);
+          const now = source != null && from != null && to != null ? source.split("\n").slice(from - 1, to).join("\n") : null;
+          const column = s.cell ? sourceMap().tables.get(s.cell.table)![s.cell.row].column : 0;
+          const known = now != null && (!s.cell || (from === to && sameCell(s.old, now, s.cell.col, column)));
+          setTheirs(known ? { base: source!, start: from!, end: to!, old: now } : null);
           setError(
             known
               ? "그 사이 이 부분이 파일에서 바뀌어 저장하지 않았습니다. 이 자리에 지금 있는 글입니다."
