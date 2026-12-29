@@ -121,11 +121,11 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
       try {
         const { text } = await api.source(path);
         const old = text.split("\n").slice(want.start - 1, want.end).join("\n");
-        const seen = content.body.split("\n").slice(want.start - offset - 1, want.end - offset).join("\n");
-        if (old.trim() !== seen.trim()) {
-          // 화면이 옛 판이다. 갱신을 풀어 주면 곧 새로 그린다.
+        // 줄 하나만 견주면 똑같은 행이 그 줄로 밀려온 것을 놓친다. 화면이 그린 본문 전체와 같을 때만 연다.
+        if (text.split("\n").slice(offset).join("\n").trimEnd() !== content.body.trimEnd()) {
+          await onSaved(await api.peek(path));
           onBusy(false);
-          setSaved({ undo: "", text: "문서가 막 바뀌었습니다. 새로 그린 뒤 다시 눌러 주세요", can: false });
+          setSaved({ undo: "", text: "문서가 막 바뀌어 새로 그렸습니다. 고칠 자리를 다시 눌러 주세요", can: false });
           return;
         }
         let initial = old;
@@ -170,7 +170,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
         setSaved({ undo: "", text: `열지 못했습니다: ${e instanceof Error ? e.message : e}`, can: false });
       }
     },
-    [path, content.body, offset, onBusy, sourceMap],
+    [path, content.body, offset, onBusy, onSaved, sourceMap],
   );
 
   const openBlock = useCallback(

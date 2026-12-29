@@ -268,3 +268,16 @@ it("똑같은 빈 행이 이어져도 남겨 둔 글이 그 칸에 다시 열린
   fireEvent.keyDown(other, { key: "Escape" });
   expect((await open("c4-1")).value).toBe("쓴 글");
 });
+
+it("화면이 옛 판이면 같은 줄에 똑같은 행이 있어도 열지 않고 새로 그린다", async () => {
+  // 맨 위에 똑같은 모양의 구역이 붙어, B 행이 있던 줄에 A 행이 와 있다
+  const now = TWINS.split("\n").slice(0, 6).join("\n") + "\n" + TWINS;
+  expect(now.split("\n")[10]).toBe(TWINS.split("\n")[10]);
+  vi.spyOn(api, "source").mockResolvedValue({ text: now });
+  const peek = vi.spyOn(api, "peek").mockResolvedValue({ ...content, body: now });
+  render(<Doc raw={TWINS} />);
+  fireEvent.dblClick(screen.getByTestId("c11-1"));
+  expect(await screen.findByText(/문서가 막 바뀌어/)).toBeInTheDocument();
+  expect(peek).toHaveBeenCalled();
+  expect(screen.queryByLabelText("표 칸 고치기")).toBeNull();
+});
