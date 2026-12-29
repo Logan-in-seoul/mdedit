@@ -318,3 +318,18 @@ it("고치는 사이 위에 같은 모양의 구역이 붙으면 Tab이 다른 �
   expect(await screen.findByText(/다음 칸은 열지 않았습니다/)).toBeInTheDocument();
   expect(screen.queryByLabelText("표 칸 고치기")).toBeNull();
 });
+
+it("본문 첫 줄이 공백으로 시작해도 연다", async () => {
+  vi.spyOn(api, "source").mockResolvedValue({ text: "  첫 글\n\n다음" });
+  render(<Doc raw={"첫 글\n\n다음"} />);
+  fireEvent.dblClick(screen.getByText("다음"));
+  expect(await screen.findByLabelText("문단 고치기")).toBeInTheDocument();
+});
+
+it("맨 위에 빈 줄이 늘어 줄 번호가 밀렸으면 열지 않는다", async () => {
+  vi.spyOn(api, "source").mockResolvedValue({ text: "\n첫 글\n\n다음" });
+  vi.spyOn(api, "peek").mockResolvedValue({ ...content, body: "첫 글\n\n다음", body_offset: 1 });
+  render(<Doc raw={"첫 글\n\n다음"} />);
+  fireEvent.dblClick(screen.getByText("다음"));
+  expect(await screen.findByText(/문서가 막 바뀌어/)).toBeInTheDocument();
+});

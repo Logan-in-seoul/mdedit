@@ -44,9 +44,9 @@ function excerpt(text: string): string {
   return flat.length > 40 ? `${flat.slice(0, 40).trimEnd()}…` : flat || "빈 글";
 }
 
-/** 원본에서 잘라 낸 본문과 서버가 준 본문이 같은지 */
+/** 원본에서 잘라 낸 본문과 서버가 준 본문이 같은지. 서버는 첫 줄 앞과 끝의 공백을 뗀다. 앞의 빈 줄은 줄 번호를 밀므로 다른 것이다. */
 function sameBody(raw: string, body: string): boolean {
-  return raw.trimEnd() === body.trimEnd();
+  return raw.replace(/^[^\S\n]+/, "").trimEnd() === body.trimEnd();
 }
 
 /** 본문 바로 아래에서 이 요소가 든 블록 */
