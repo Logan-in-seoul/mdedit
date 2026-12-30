@@ -66,3 +66,18 @@ it("언어를 적은 코드 블록도 그 자리에서 고친다", async () => {
   fireEvent.dblClick(pres[0]);
   expect(((await screen.findByLabelText("문단 고치기")) as HTMLTextAreaElement).value).toBe("```python\nprice = 3\n```");
 });
+
+it("할 일 네모를 누르면 그 줄만 저장하고, 끝난 뒤에 바뀐다", async () => {
+  const raw = "- [ ] 하나\n  - [ ] 안쪽\n- [x] 둘\n\n  이어진 글\n";
+  vi.spyOn(api, "file").mockResolvedValue(file(raw, 1));
+  vi.spyOn(api, "source").mockResolvedValue({ text: raw });
+  const save = vi.spyOn(api, "saveBlock").mockResolvedValue({ file: file(raw.replace("- [ ] 안", "- [x] 안"), 2), undo: "t" });
+  const page = render(<Reader path="v://r.md" />);
+  await screen.findByText(/안쪽/);
+  const boxes = () => [...page.container.querySelectorAll<HTMLInputElement>(".body input")];
+  expect(boxes().map((b) => b.checked)).toEqual([false, false, true]);
+  fireEvent.click(boxes()[1]);
+  await waitFor(() => expect(save).toHaveBeenCalledWith({ path: "v://r.md", start: 2, end: 2, base: raw, new: "  - [x] 안쪽" }));
+  await waitFor(() => expect(boxes().map((b) => b.checked)).toEqual([false, true, true]));
+  expect(screen.getByText("되돌리기")).toBeInTheDocument();
+});

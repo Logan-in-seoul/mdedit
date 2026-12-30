@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { api, ApiError, type FileContent } from "../lib/api";
 import { cellSpans, mapSource } from "../lib/blocks";
-import { EditLayer } from "./EditLayer";
+import { EditLayer, toggleTask } from "./EditLayer";
 
 const RAW = "---\na: 1\n---\n\n글 하나\n\n| 가 | 나 |\n|---|---|\n| 1 | 2 |";
 const body = RAW.split("\n").slice(4).join("\n");
@@ -351,4 +351,11 @@ it("BOM으로 시작하는 문서도 연다", async () => {
   render(<Doc raw={"\ufeff첫 글\n\n다음"} />);
   fireEvent.dblClick(screen.getByText("다음"));
   expect(await screen.findByLabelText("문단 고치기")).toBeInTheDocument();
+});
+
+it("할 일 줄의 네모만 뒤집는다", () => {
+  expect(toggleTask("- [ ] 글 [x]")).toBe("- [x] 글 [x]");
+  expect(toggleTask("  1. [X] 글  ")).toBe("  1. [ ] 글  ");
+  expect(toggleTask("> - [ ] 글\r")).toBe("> - [x] 글\r");
+  expect(toggleTask("- 글 [ ] 뒤")).toBeNull();
 });

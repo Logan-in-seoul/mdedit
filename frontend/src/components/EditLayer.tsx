@@ -65,6 +65,12 @@ function lineOf(el: Element): number | null {
   return n ? Number(n) : null;
 }
 
+/** 할 일 줄의 네모만 뒤집는다. 할 일 줄이 아니면 null. */
+export function toggleTask(line: string): string | null {
+  const m = /^((?:\s|>|[-*+]\s|\d+[.)]\s)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\][\s\S]*)$/.exec(line);
+  return m ? m[1] + (m[2] === " " ? "x" : " ") + m[3] : null;
+}
+
 /** 고른 낱말이 요소 안에서 몇 번째로 나온 것인지 */
 function pickedWord(el: Element): { word: string; nth: number; y: number } | null {
   const sel = window.getSelection();
@@ -242,6 +248,48 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
       body.removeEventListener("mouseover", onOver);
     };
   }, [bodyRef, rendered, openBlock, openCell]);
+
+  // 할 일 네모. 그려 준 네모는 누를 수 없게 나오므로 여기서 푼다. 끼워 넣은 다른 문서의 것은 두고 본다.
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body || !rendered) return;
+    const boxes = Array.from(body.querySelectorAll<HTMLInputElement>('li > input[type="checkbox"], li > p > input[type="checkbox"]')).filter(
+      (b) => !b.closest(".embed-block"),
+    );
+    const tick = async (e: Event) => {
+      e.preventDefault(); // 파일에 쓰인 뒤에 바꿔 그린다
+      const line = Number((e.currentTarget as Element).closest("li")?.getAttribute("data-line"));
+      if (!line || sessionRef.current || openingRef.current || savingRef.current) return;
+      openingRef.current = true;
+      onBusy(true);
+      try {
+        const { text } = await api.source(path);
+        if (!sameBody(text.split("\n").slice(offset).join("\n"), content.body)) {
+          await onSaved(await api.peek(path));
+          setSaved({ undo: "", text: "문서가 막 바뀌어 새로 그렸습니다. 다시 눌러 주세요", can: false });
+          return;
+        }
+        const at = line + offset;
+        const old = text.split("\n")[at - 1];
+        const next = toggleTask(old);
+        if (next == null) return;
+        const r = await api.saveBlock({ path, start: at, end: at, base: text, new: next });
+        await onSaved(r.file);
+        setSaved({ undo: r.undo, text: "저장했습니다", can: true });
+      } catch (err) {
+        const why = err instanceof ApiError ? err.detail : "앱이 꺼졌는지 확인해 주세요";
+        setSaved({ undo: "", text: `네모를 바꾸지 못했습니다. ${why}`, can: false });
+      } finally {
+        openingRef.current = false;
+        onBusy(false);
+      }
+    };
+    boxes.forEach((b) => {
+      b.disabled = false;
+      b.addEventListener("click", tick);
+    });
+    return () => boxes.forEach((b) => b.removeEventListener("click", tick));
+  }, [bodyRef, rendered, content.body, offset, onBusy, onSaved, path]);
 
   useEffect(() => setHover(null), [rendered]);
 
