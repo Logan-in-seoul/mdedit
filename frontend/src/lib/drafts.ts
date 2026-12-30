@@ -42,6 +42,18 @@ export function loadDrafts(path: string): Draft[] {
   }
 }
 
+/** 저장하지 않은 글이 남은 다른 문서 */
+export function otherDraftPaths(path: string): string[] {
+  try {
+    return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? "")
+      .filter((k) => k.startsWith(draftKey("")))
+      .map((k) => k.slice(draftKey("").length))
+      .filter((p) => p !== path && loadDrafts(p).length > 0);
+  } catch {
+    return [];
+  }
+}
+
 /** d의 글을 value로 남긴다. null이면 지운다. 번호가 다른 글은 건드리지 않는다. */
 export function putDraft(path: string, d: Draft, value: string | null): void {
   const list = loadDrafts(path).filter((x) => x.id !== d.id);

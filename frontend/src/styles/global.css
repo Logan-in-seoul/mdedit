@@ -787,6 +787,8 @@ hr {
   color: var(--ink-soft);
 }
 
+.frontmatter-note { margin: 8px 0 2px; font-size: 12px; color: var(--ink-soft); }
+
 .reader .body h1, .reader .body h2, .reader .body h3,
 .reader .body h4, .reader .body h5, .reader .body h6 {
   letter-spacing: var(--heading-tracking);
@@ -2200,6 +2202,8 @@ body:has(.outline-sidebar) .find-bar { right: 264px; }
   overflow: hidden;
 }
 .edit-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+/* 긴 목록이나 표를 열어도 저장 단추가 늘 보이게 화면 아래에 붙인다 */
+.edit-host-block .edit-foot { position: sticky; bottom: 0; z-index: 5; padding: 1px 0 8px; background: var(--paper); }
 .edit-actions button, .edit-toast button {
   padding: 5px 11px;
   border: 1px solid var(--line);
@@ -2272,6 +2276,10 @@ body:has(.outline-sidebar) .find-bar { right: 264px; }
 }
 @media print { .edit-pencil, .edit-toast { display: none; } }
 
+.save-state { padding: 0 6px 0 9px; color: var(--ink-soft); font-size: 12px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.save-state.dirty { color: #b3541e; }
+@media (prefers-color-scheme: dark) { .save-state.dirty { color: #f0a070; } }
+.reader-controls:has(.save-state) { opacity: 1; }
 .reader-controls .doc-star { font-size: 14px; line-height: 1; padding: 4px 8px; }
 .reader-controls .doc-star.on { color: #d49a1f; }
 

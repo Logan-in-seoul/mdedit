@@ -6,9 +6,10 @@
  */
 import { RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { tellSaveState } from "./SaveState";
 import { api, ApiError, FileContent } from "../lib/api";
 import { blockAt, cellSpans, mapSource, nthIndex, putCell, sameCell, showCell, SourceMap } from "../lib/blocks";
-import { loadDrafts, newDraft, placeOf, putDraft, type Draft, type Target } from "../lib/drafts";
+import { loadDrafts, otherDraftPaths, newDraft, placeOf, putDraft, type Draft, type Target } from "../lib/drafts";
 import { elementAtLine } from "../lib/lines";
 
 interface Session extends Target {
@@ -33,10 +34,15 @@ interface Props {
   /** 고치는 동안 자동 갱신을 멈추게 알린다 */
   onBusy: (busy: boolean) => void;
   onSaved: (file: FileContent) => Promise<void>;
+  /** 다른 문서로 가기 */
+  onOpen?: (path: string) => void;
 }
 
 /** 두 번 눌러도 고치기로 넘어가지 않는 것: 누르는 일이 따로 있거나 다른 문서의 글이다 */
 const NO_EDIT = "a, button, summary, input, .embed-block, .mermaid, figure, video, .edit-host";
+
+/** 「나중에」를 누른 문서. 앱을 다시 켜면 다시 알린다. */
+const dismissed = new Set<string>();
 
 /** 알림에 보일 앞부분. 잘랐으면 잘랐다고 보인다. */
 function excerpt(text: string): string {
@@ -65,6 +71,31 @@ function lineOf(el: Element): number | null {
   return n ? Number(n) : null;
 }
 
+/** 할 일 줄의 네모만 뒤집는다. 할 일 줄이 아니면 null. */
+export function toggleTask(line: string): string | null {
+  const m = /^((?:\s|>|[-*+]\s|\d+[.)]\s)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\][\s\S]*)$/.exec(line);
+  return m ? m[1] + (m[2] === " " ? "x" : " ") + m[3] : null;
+}
+
+/**
+ * 목록 줄 끝에서 Enter를 치면 다음 줄에 넣을 글머리. 목록 줄이 아니면 null.
+ * 글머리만 있는 빈 줄이면 빈 글을 주고, 부르는 쪽이 그 줄을 비운다.
+ */
+export function nextBullet(line: string): string | null {
+  const m = /^((?:\s|>)*)([-*+]|(\d+)([.)]))(\s+)(\[[ xX]\]\s+)?(.*)$/.exec(line);
+  if (!m) return null;
+  if (!m[7].trim()) return "";
+  return m[1] + (m[3] ? `${Number(m[3]) + 1}${m[4]}` : m[2]) + m[5] + (m[6] ? "[ ] " : "");
+}
+
+/** 입력 칸에 글을 넣는다. 칸의 되돌리기(⌘Z)가 이어지도록 브라우저의 입력으로 넣는다. */
+function insertText(a: HTMLTextAreaElement, from: number, to: number, text: string) {
+  a.setSelectionRange(from, to);
+  if (document.execCommand?.(text ? "insertText" : "delete", false, text)) return;
+  a.setRangeText(text, from, to, "end");
+  a.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 /** 고른 낱말이 요소 안에서 몇 번째로 나온 것인지 */
 function pickedWord(el: Element): { word: string; nth: number; y: number } | null {
   const sel = window.getSelection();
@@ -78,7 +109,7 @@ function pickedWord(el: Element): { word: string; nth: number; y: number } | nul
   return { word, nth: before.toString().split(word).length - 1, y: range.getBoundingClientRect?.().top ?? 0 };
 }
 
-export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }: Props) {
+export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved, onOpen }: Props) {
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** 저장이 거절됐을 때 지금 파일의 같은 자리에 있는 글 */
@@ -87,6 +118,8 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
   const [saved, setSaved] = useState<{ undo: string; text: string; can: boolean } | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>(() => loadDrafts(path));
   const draft = drafts[0] ?? null;
+  /** 쓰다 만 글이 남은 다른 문서. 떠나온 뒤에도 그 글이 저장되지 않은 것을 알게 한다. */
+  const [left, setLeft] = useState<string | null>(() => otherDraftPaths(path).find((p) => !dismissed.has(p)) ?? null);
   const [hover, setHover] = useState<{ el: HTMLElement; top: number } | null>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const savingRef = useRef(false);
@@ -109,6 +142,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
     if (!s) return;
     s.host.remove();
     s.el.classList.remove("editing-block", "editing-cell");
+    sessionRef.current = null; // 바로 이어 다른 자리를 열 수 있게 한다
     setSession(null);
     setError(null);
     setTheirs(null);
@@ -194,7 +228,9 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
     (el: HTMLElement, pick?: ReturnType<typeof pickedWord>) => {
       const line = lineOf(el);
       const block = line == null ? null : blockAt(sourceMap(), line);
-      if (block) void open(el, { kind: "block", start: block.start + offset, end: block.end + offset }, { pick });
+      // 열 수 없으면 까닭을 말한다. 두 번 눌렀는데 아무 일이 없으면 고장으로 보인다.
+      if (!block) setSaved({ undo: "", text: "이 부분은 여기서 고칠 수 없습니다. 파일을 다른 편집기로 열어 주세요", can: false });
+      else void open(el, { kind: "block", start: block.start + offset, end: block.end + offset }, { pick });
     },
     [offset, open, sourceMap],
   );
@@ -225,6 +261,17 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
       if (document.body.classList.contains("reading-active") || el.closest(NO_EDIT)) return;
       const top = topBlock(body, el);
       if (!top) return;
+      const now = sessionRef.current;
+      if (now) {
+        // 고친 것이 없으면 닫고 새 자리를 연다. 있으면 쓰던 칸으로 돌아가 먼저 정하게 한다.
+        if ((areaRef.current?.value ?? now.value) !== now.initial || savingRef.current) {
+          areaRef.current?.focus();
+          areaRef.current?.scrollIntoView?.({ block: "nearest" });
+          setError("고치던 글이 있습니다. 저장하거나 취소한 뒤 다른 곳을 고쳐 주세요.");
+          return;
+        }
+        close();
+      }
       const td = el.closest<HTMLTableCellElement>("td, th");
       if (td && openCell(td, pickedWord(td))) return;
       openBlock(top, pickedWord(top));
@@ -233,7 +280,11 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
       if (sessionRef.current) return;
       const top = topBlock(body, e.target as Element);
       if (!top || top.classList.contains("edit-host") || lineOf(top) == null) return;
-      setHover((h) => (h?.el === top ? h : { el: top, top: top.offsetTop }));
+      // 화면보다 긴 목록이나 표는 보이는 곳에 연필을 둔다
+      const main = body.closest(".main");
+      const above = main ? main.getBoundingClientRect().top + 56 - top.getBoundingClientRect().top : 0;
+      const at = top.offsetTop + Math.max(0, Math.min(above, top.offsetHeight - 28));
+      setHover((h) => (h?.el === top && h.top === at ? h : { el: top, top: at }));
     };
     body.addEventListener("dblclick", onDbl);
     body.addEventListener("mouseover", onOver);
@@ -241,13 +292,67 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
       body.removeEventListener("dblclick", onDbl);
       body.removeEventListener("mouseover", onOver);
     };
-  }, [bodyRef, rendered, openBlock, openCell]);
+  }, [bodyRef, rendered, openBlock, openCell, close]);
+
+  // 할 일 네모. 그려 준 네모는 누를 수 없게 나오므로 여기서 푼다. 끼워 넣은 다른 문서의 것은 두고 본다.
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body || !rendered) return;
+    const boxes = Array.from(body.querySelectorAll<HTMLInputElement>('li > input[type="checkbox"], li > p > input[type="checkbox"]')).filter(
+      (b) => !b.closest(".embed-block"),
+    );
+    const tick = async (e: Event) => {
+      e.preventDefault(); // 파일에 쓰인 뒤에 바꿔 그린다
+      const line = Number((e.currentTarget as Element).closest("li")?.getAttribute("data-line"));
+      if (!line || sessionRef.current || openingRef.current || savingRef.current) return;
+      openingRef.current = true;
+      onBusy(true);
+      try {
+        const { text } = await api.source(path);
+        if (!sameBody(text.split("\n").slice(offset).join("\n"), content.body)) {
+          await onSaved(await api.peek(path));
+          setSaved({ undo: "", text: "문서가 막 바뀌어 새로 그렸습니다. 다시 눌러 주세요", can: false });
+          return;
+        }
+        const at = line + offset;
+        const old = text.split("\n")[at - 1];
+        const next = toggleTask(old);
+        if (next == null) return;
+        const r = await api.saveBlock({ path, start: at, end: at, base: text, new: next });
+        await onSaved(r.file);
+        setSavedAt(new Date());
+        setSaved({ undo: r.undo, text: "저장했습니다", can: true });
+      } catch (err) {
+        const why = err instanceof ApiError ? err.detail : "앱이 꺼졌는지 확인해 주세요";
+        setSaved({ undo: "", text: `네모를 바꾸지 못했습니다. ${why}`, can: false });
+      } finally {
+        openingRef.current = false;
+        onBusy(false);
+      }
+    };
+    boxes.forEach((b) => {
+      b.disabled = false;
+      b.addEventListener("click", tick);
+    });
+    return () => boxes.forEach((b) => b.removeEventListener("click", tick));
+  }, [bodyRef, rendered, content.body, offset, onBusy, onSaved, path]);
 
   useEffect(() => setHover(null), [rendered]);
 
+  // 저장됐는지를 문서 위에 남긴다. 남은 글이 있으면 저장 안 된 것이다.
+  const [typed, setTyped] = useState(false);
+  const [savedAt, setSavedAt] = useState<Date>();
+  useEffect(() => {
+    if (!session) setTyped(false);
+    else setTyped(session.value !== session.initial);
+  }, [session]);
+  const dirty = typed || drafts.some((d) => d.id !== session?.draft.id);
+  useEffect(() => tellSaveState({ path, dirty, at: savedAt }), [path, dirty, savedAt]);
+
   // 고치기가 끝나면 남아 있는 글을 다시 알린다
   useEffect(() => {
-    if (!session) setDrafts(loadDrafts(path));
+    if (session) dismissed.delete(path); // 새로 쓰기 시작했으면 떠날 때 다시 알린다
+    else setDrafts(loadDrafts(path));
   }, [session, path]);
 
   const cellElement = useCallback(
@@ -298,6 +403,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
         putDraft(path, s.draft, null);
         close();
         await onSaved(r.file);
+        setSavedAt(new Date());
         // 고치는 사이 다른 곳도 바뀌었으면 옛 줄 번호의 표가 다른 표일 수 있다. 우리 글만 바뀌었을 때만 옮겨 간다.
         const mine = s.base.split("\n");
         mine.splice(s.start - 1, s.end - s.start + 1, ...next.split("\n"));
@@ -343,11 +449,24 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
     close();
   };
 
+  // 칸 밖을 누른 뒤의 ⌘S도 저장이다
+  useEffect(() => {
+    if (!session) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "s") return;
+      e.preventDefault();
+      void commit();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [session, commit]);
+
   const undo = useCallback(async () => {
     if (!saved?.can) return;
     try {
       const r = await api.undoEdit(path, saved.undo);
       await onSaved(r.file);
+      setSavedAt(new Date());
       setSaved({ undo: "", text: "되돌렸습니다", can: false });
     } catch (e) {
       setSaved({ undo: "", text: e instanceof ApiError ? e.detail : "되돌리지 못했습니다", can: false });
@@ -445,7 +564,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
   };
 
   const actions = session && (
-    <>
+    <div className="edit-foot">
       {error && (
         <div className="edit-error" role="alert">
           {error}
@@ -467,7 +586,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
         </button>
         {session.cell && theirs == null && <span className="edit-hint">Tab 옆 칸</span>}
       </div>
-    </>
+    </div>
   );
 
   return (
@@ -497,6 +616,8 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
               aria-label={session.cell ? "표 칸 고치기" : "문단 고치기"}
               onInput={(e) => {
                 fit();
+                if (!theirs) setError(null);
+                setTyped(e.currentTarget.value !== session.initial);
                 putDraft(path, session.draft, e.currentTarget.value);
               }}
               onKeyDown={(e) => {
@@ -513,6 +634,15 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
                 } else if (session.cell && e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
                   void commit();
+                } else if (e.key === "Enter" && !e.shiftKey && /^(UL|OL)$/.test(session.el.tagName)) {
+                  const a = e.currentTarget;
+                  const at = a.selectionStart;
+                  const from = a.value.lastIndexOf("\n", at - 1) + 1;
+                  const bullet = nextBullet(a.value.slice(from, at));
+                  if (bullet == null || at !== a.selectionEnd) return;
+                  e.preventDefault();
+                  if (bullet) insertText(a, at, at, `\n${bullet}`);
+                  else insertText(a, from, at, "");
                 } else if (session.cell && e.key === "Tab") {
                   e.preventDefault();
                   void commit(step(e.shiftKey));
@@ -525,6 +655,13 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
         )}
       {/* 표 칸의 단추는 아래에 둔다. 칸 옆에 두면 견줘 볼 이웃 칸을 가린다 */}
       {session?.cell && <div className="edit-panel">{actions}</div>}
+      {left && !saved && !draft && !session && (
+        <div className="edit-toast" role="status">
+          <span className="edit-toast-text">「{left.split("/").pop()}」에 저장하지 않은 글이 있습니다</span>
+          <button type="button" className="edit-save" onClick={() => onOpen?.(left)}>그 문서 열기</button>
+          <button type="button" className="edit-quiet" onClick={() => { dismissed.add(left); setLeft(null); }}>나중에</button>
+        </div>
+      )}
       {(saved || (draft && !session)) && (
         <div className="edit-toast" role="status">
           {saved ? (

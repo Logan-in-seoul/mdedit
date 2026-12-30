@@ -3,14 +3,15 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { api, ApiError, type FileContent } from "../lib/api";
 import { cellSpans, mapSource } from "../lib/blocks";
-import { EditLayer } from "./EditLayer";
+import { SaveState } from "./SaveState";
+import { EditLayer, nextBullet, toggleTask } from "./EditLayer";
 
 const RAW = "---\na: 1\n---\n\n글 하나\n\n| 가 | 나 |\n|---|---|\n| 1 | 2 |";
 const body = RAW.split("\n").slice(4).join("\n");
 const content = { path: "v://a.md", body, body_offset: 4, mtime: 1, size: 1, title: null, frontmatter: null } as FileContent;
 const onSaved = vi.fn(async () => {});
 
-function Page() {
+function Page({ extra }: { extra?: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   return (
     <div className="main">
@@ -22,6 +23,7 @@ function Page() {
             <tr data-line="5"><td>1</td><td>2</td></tr>
           </tbody>
         </table>
+        {extra}
       </div>
       <EditLayer path="v://a.md" content={content} rendered="x" bodyRef={ref} onBusy={() => {}} onSaved={onSaved} />
     </div>
@@ -351,4 +353,88 @@ it("BOM으로 시작하는 문서도 연다", async () => {
   render(<Doc raw={"\ufeff첫 글\n\n다음"} />);
   fireEvent.dblClick(screen.getByText("다음"));
   expect(await screen.findByLabelText("문단 고치기")).toBeInTheDocument();
+});
+
+it("할 일 줄의 네모만 뒤집는다", () => {
+  expect(toggleTask("- [ ] 글 [x]")).toBe("- [x] 글 [x]");
+  expect(toggleTask("  1. [X] 글  ")).toBe("  1. [ ] 글  ");
+  expect(toggleTask("> - [ ] 글\r")).toBe("> - [x] 글\r");
+  expect(toggleTask("- 글 [ ] 뒤")).toBeNull();
+});
+
+it("고치는 중 다른 곳을 두 번 누르면, 고친 것이 없을 때만 옮겨 간다", async () => {
+  render(<Page />);
+  fireEvent.dblClick(screen.getByText("글 하나"));
+  await screen.findByLabelText("문단 고치기");
+  fireEvent.dblClick(screen.getByText("2"));
+  const cell = (await screen.findByLabelText("표 칸 고치기")) as HTMLTextAreaElement;
+  expect(document.querySelectorAll("textarea")).toHaveLength(1);
+  fireEvent.input(cell, { target: { value: "20" } });
+  fireEvent.dblClick(screen.getByText("글 하나"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("저장하거나 취소한 뒤");
+  expect(cell.value).toBe("20");
+  expect(screen.queryByLabelText("문단 고치기")).toBeNull();
+});
+
+it("줄을 짚을 수 없는 자리는 까닭을 말한다", async () => {
+  render(<Page extra={<section className="footnotes"><p>각주 글</p></section>} />);
+  fireEvent.dblClick(screen.getByText("각주 글"));
+  expect(await screen.findByText(/여기서 고칠 수 없습니다/)).toBeInTheDocument();
+});
+
+it("목록에서 Enter를 치면 글머리를 이어 준다", () => {
+  expect(nextBullet("- 하나")).toBe("- ");
+  expect(nextBullet("    * 하나")).toBe("    * ");
+  expect(nextBullet("9. 하나")).toBe("10. ");
+  expect(nextBullet("- [x] 끝난 일")).toBe("- [ ] ");
+  expect(nextBullet("- ")).toBe("");
+  expect(nextBullet("- [ ] ")).toBe("");
+  expect(nextBullet("이어진 글")).toBeNull();
+  expect(nextBullet("**굵게** 시작")).toBeNull();
+});
+
+it("칸 밖에서 누른 ⌘S도 한 번 저장한다", async () => {
+  const save = vi.spyOn(api, "saveBlock").mockResolvedValue({ file: content, undo: "t" });
+  render(<Page />);
+  fireEvent.dblClick(screen.getByText("글 하나"));
+  const area = await screen.findByLabelText("문단 고치기");
+  fireEvent.input(area, { target: { value: "글 둘" } });
+  fireEvent.keyDown(document.body, { key: "s", metaKey: true });
+  fireEvent.keyDown(area, { key: "s", metaKey: true });
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+});
+
+it("저장 안 됨과 저장한 시각을 문서 위에 남긴다", async () => {
+  vi.spyOn(api, "saveBlock").mockResolvedValue({ file: content, undo: "t" });
+  render(<><SaveState path="v://a.md" /><Page /></>);
+  expect(document.querySelector(".save-state")).toBeNull();
+  fireEvent.dblClick(screen.getByText("글 하나"));
+  const area = await screen.findByLabelText("문단 고치기");
+  fireEvent.input(area, { target: { value: "글 둘" } });
+  expect(await screen.findByText("저장 안 됨")).toBeInTheDocument();
+  fireEvent.keyDown(area, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByLabelText("문단 고치기")).toBeNull());
+  expect(screen.getByText("저장 안 됨")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("이어 쓰기"));
+  fireEvent.keyDown(await screen.findByLabelText("문단 고치기"), { key: "Enter", metaKey: true });
+  expect(await screen.findByText(/^\d\d:\d\d 저장됨$/)).toBeInTheDocument();
+  expect(screen.queryByText("저장 안 됨")).toBeNull();
+});
+
+it("다른 문서에 쓰다 만 글이 있으면 알리고 그리로 보낸다", async () => {
+  const page = render(<Page />);
+  fireEvent.dblClick(screen.getByText("글 하나"));
+  fireEvent.input(await screen.findByLabelText("문단 고치기"), { target: { value: "글 둘" } });
+  page.unmount();
+  const onOpen = vi.fn();
+  const ref = { current: document.createElement("div") };
+  const other = <EditLayer path="v://b.md" content={content} rendered="x" bodyRef={ref} onBusy={() => {}} onSaved={onSaved} onOpen={onOpen} />;
+  const next = render(other);
+  expect(screen.getByRole("status")).toHaveTextContent("「a.md」에 저장하지 않은 글이 있습니다");
+  fireEvent.click(screen.getByText("그 문서 열기"));
+  expect(onOpen).toHaveBeenCalledWith("v://a.md");
+  fireEvent.click(screen.getByText("나중에"));
+  next.unmount();
+  render(other);
+  expect(screen.queryByText(/저장하지 않은 글이 있습니다/)).toBeNull();
 });

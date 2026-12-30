@@ -21,8 +21,7 @@ export function remarkShowBrokenFrontmatter() {
         },
       ],
     };
-    // 언어를 적으면 색을 입히면서 줄 번호가 사라져 고칠 수 없다
-    const shown: Code = { type: "code", value: `---\n${node.value}\n---`, position: node.position };
+    const shown: Code = { type: "code", lang: "yaml", value: `---\n${node.value}\n---`, position: node.position };
     tree.children.splice(at, 1, note, shown);
   };
 }
