@@ -420,3 +420,21 @@ it("저장 안 됨과 저장한 시각을 문서 위에 남긴다", async () => 
   expect(await screen.findByText(/^\d\d:\d\d 저장됨$/)).toBeInTheDocument();
   expect(screen.queryByText("저장 안 됨")).toBeNull();
 });
+
+it("다른 문서에 쓰다 만 글이 있으면 알리고 그리로 보낸다", async () => {
+  const page = render(<Page />);
+  fireEvent.dblClick(screen.getByText("글 하나"));
+  fireEvent.input(await screen.findByLabelText("문단 고치기"), { target: { value: "글 둘" } });
+  page.unmount();
+  const onOpen = vi.fn();
+  const ref = { current: document.createElement("div") };
+  const other = <EditLayer path="v://b.md" content={content} rendered="x" bodyRef={ref} onBusy={() => {}} onSaved={onSaved} onOpen={onOpen} />;
+  const next = render(other);
+  expect(screen.getByRole("status")).toHaveTextContent("「a.md」에 저장하지 않은 글이 있습니다");
+  fireEvent.click(screen.getByText("그 문서 열기"));
+  expect(onOpen).toHaveBeenCalledWith("v://a.md");
+  fireEvent.click(screen.getByText("나중에"));
+  next.unmount();
+  render(other);
+  expect(screen.queryByText(/저장하지 않은 글이 있습니다/)).toBeNull();
+});

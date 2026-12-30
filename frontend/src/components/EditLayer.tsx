@@ -9,7 +9,7 @@ import { createPortal } from "react-dom";
 import { tellSaveState } from "./SaveState";
 import { api, ApiError, FileContent } from "../lib/api";
 import { blockAt, cellSpans, mapSource, nthIndex, putCell, sameCell, showCell, SourceMap } from "../lib/blocks";
-import { loadDrafts, newDraft, placeOf, putDraft, type Draft, type Target } from "../lib/drafts";
+import { loadDrafts, otherDraftPaths, newDraft, placeOf, putDraft, type Draft, type Target } from "../lib/drafts";
 import { elementAtLine } from "../lib/lines";
 
 interface Session extends Target {
@@ -34,10 +34,15 @@ interface Props {
   /** 고치는 동안 자동 갱신을 멈추게 알린다 */
   onBusy: (busy: boolean) => void;
   onSaved: (file: FileContent) => Promise<void>;
+  /** 다른 문서로 가기 */
+  onOpen?: (path: string) => void;
 }
 
 /** 두 번 눌러도 고치기로 넘어가지 않는 것: 누르는 일이 따로 있거나 다른 문서의 글이다 */
 const NO_EDIT = "a, button, summary, input, .embed-block, .mermaid, figure, video, .edit-host";
+
+/** 「나중에」를 누른 문서. 앱을 다시 켜면 다시 알린다. */
+const dismissed = new Set<string>();
 
 /** 알림에 보일 앞부분. 잘랐으면 잘랐다고 보인다. */
 function excerpt(text: string): string {
@@ -104,7 +109,7 @@ function pickedWord(el: Element): { word: string; nth: number; y: number } | nul
   return { word, nth: before.toString().split(word).length - 1, y: range.getBoundingClientRect?.().top ?? 0 };
 }
 
-export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }: Props) {
+export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved, onOpen }: Props) {
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** 저장이 거절됐을 때 지금 파일의 같은 자리에 있는 글 */
@@ -113,6 +118,8 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
   const [saved, setSaved] = useState<{ undo: string; text: string; can: boolean } | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>(() => loadDrafts(path));
   const draft = drafts[0] ?? null;
+  /** 쓰다 만 글이 남은 다른 문서. 떠나온 뒤에도 그 글이 저장되지 않은 것을 알게 한다. */
+  const [left, setLeft] = useState<string | null>(() => otherDraftPaths(path).find((p) => !dismissed.has(p)) ?? null);
   const [hover, setHover] = useState<{ el: HTMLElement; top: number } | null>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const savingRef = useRef(false);
@@ -344,7 +351,8 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
 
   // 고치기가 끝나면 남아 있는 글을 다시 알린다
   useEffect(() => {
-    if (!session) setDrafts(loadDrafts(path));
+    if (session) dismissed.delete(path); // 새로 쓰기 시작했으면 떠날 때 다시 알린다
+    else setDrafts(loadDrafts(path));
   }, [session, path]);
 
   const cellElement = useCallback(
@@ -647,6 +655,13 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
         )}
       {/* 표 칸의 단추는 아래에 둔다. 칸 옆에 두면 견줘 볼 이웃 칸을 가린다 */}
       {session?.cell && <div className="edit-panel">{actions}</div>}
+      {left && !saved && !draft && !session && (
+        <div className="edit-toast" role="status">
+          <span className="edit-toast-text">「{left.split("/").pop()}」에 저장하지 않은 글이 있습니다</span>
+          <button type="button" className="edit-save" onClick={() => onOpen?.(left)}>그 문서 열기</button>
+          <button type="button" className="edit-quiet" onClick={() => { dismissed.add(left); setLeft(null); }}>나중에</button>
+        </div>
+      )}
       {(saved || (draft && !session)) && (
         <div className="edit-toast" role="status">
           {saved ? (

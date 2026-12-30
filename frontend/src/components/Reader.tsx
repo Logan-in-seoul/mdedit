@@ -306,7 +306,7 @@ export function Reader({ path, scrollToLine, findQuery, onOpen }: Props) {
       )}
       <div className="body-wrap">
         <div className="body" ref={bodyRef} onClick={onBodyClick}>{rendered}</div>
-        <EditLayer key={path} path={path} content={content} rendered={rendered} bodyRef={bodyRef} onBusy={onBusy} onSaved={onSaved} />
+        <EditLayer key={path} path={path} content={content} rendered={rendered} bodyRef={bodyRef} onBusy={onBusy} onSaved={onSaved} onOpen={onOpen} />
       </div>
       <FindBar key={path} bodyRef={bodyRef} rendered={rendered} seed={seed} />
       {zoom && <Lightbox target={zoom} onClose={() => setZoom(null)} />}
