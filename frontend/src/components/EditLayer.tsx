@@ -71,6 +71,25 @@ export function toggleTask(line: string): string | null {
   return m ? m[1] + (m[2] === " " ? "x" : " ") + m[3] : null;
 }
 
+/**
+ * 목록 줄 끝에서 Enter를 치면 다음 줄에 넣을 글머리. 목록 줄이 아니면 null.
+ * 글머리만 있는 빈 줄이면 빈 글을 주고, 부르는 쪽이 그 줄을 비운다.
+ */
+export function nextBullet(line: string): string | null {
+  const m = /^((?:\s|>)*)([-*+]|(\d+)([.)]))(\s+)(\[[ xX]\]\s+)?(.*)$/.exec(line);
+  if (!m) return null;
+  if (!m[7].trim()) return "";
+  return m[1] + (m[3] ? `${Number(m[3]) + 1}${m[4]}` : m[2]) + m[5] + (m[6] ? "[ ] " : "");
+}
+
+/** 입력 칸에 글을 넣는다. 칸의 되돌리기(⌘Z)가 이어지도록 브라우저의 입력으로 넣는다. */
+function insertText(a: HTMLTextAreaElement, from: number, to: number, text: string) {
+  a.setSelectionRange(from, to);
+  if (document.execCommand?.(text ? "insertText" : "delete", false, text)) return;
+  a.setRangeText(text, from, to, "end");
+  a.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 /** 고른 낱말이 요소 안에서 몇 번째로 나온 것인지 */
 function pickedWord(el: Element): { word: string; nth: number; y: number } | null {
   const sel = window.getSelection();
@@ -580,6 +599,15 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
                 } else if (session.cell && e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
                   void commit();
+                } else if (e.key === "Enter" && !e.shiftKey && /^(UL|OL)$/.test(session.el.tagName)) {
+                  const a = e.currentTarget;
+                  const at = a.selectionStart;
+                  const from = a.value.lastIndexOf("\n", at - 1) + 1;
+                  const bullet = nextBullet(a.value.slice(from, at));
+                  if (bullet == null || at !== a.selectionEnd) return;
+                  e.preventDefault();
+                  if (bullet) insertText(a, at, at, `\n${bullet}`);
+                  else insertText(a, from, at, "");
                 } else if (session.cell && e.key === "Tab") {
                   e.preventDefault();
                   void commit(step(e.shiftKey));

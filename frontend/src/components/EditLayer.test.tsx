@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { api, ApiError, type FileContent } from "../lib/api";
 import { cellSpans, mapSource } from "../lib/blocks";
-import { EditLayer, toggleTask } from "./EditLayer";
+import { EditLayer, nextBullet, toggleTask } from "./EditLayer";
 
 const RAW = "---\na: 1\n---\n\n글 하나\n\n| 가 | 나 |\n|---|---|\n| 1 | 2 |";
 const body = RAW.split("\n").slice(4).join("\n");
@@ -379,4 +379,15 @@ it("줄을 짚을 수 없는 자리는 까닭을 말한다", async () => {
   render(<Page extra={<section className="footnotes"><p>각주 글</p></section>} />);
   fireEvent.dblClick(screen.getByText("각주 글"));
   expect(await screen.findByText(/여기서 고칠 수 없습니다/)).toBeInTheDocument();
+});
+
+it("목록에서 Enter를 치면 글머리를 이어 준다", () => {
+  expect(nextBullet("- 하나")).toBe("- ");
+  expect(nextBullet("    * 하나")).toBe("    * ");
+  expect(nextBullet("9. 하나")).toBe("10. ");
+  expect(nextBullet("- [x] 끝난 일")).toBe("- [ ] ");
+  expect(nextBullet("- ")).toBe("");
+  expect(nextBullet("- [ ] ")).toBe("");
+  expect(nextBullet("이어진 글")).toBeNull();
+  expect(nextBullet("**굵게** 시작")).toBeNull();
 });
