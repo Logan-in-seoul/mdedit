@@ -2202,6 +2202,8 @@ body:has(.outline-sidebar) .find-bar { right: 264px; }
   overflow: hidden;
 }
 .edit-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+/* 긴 목록이나 표를 열어도 저장 단추가 늘 보이게 화면 아래에 붙인다 */
+.edit-host-block .edit-foot { position: sticky; bottom: 0; z-index: 5; padding: 1px 0 8px; background: var(--paper); }
 .edit-actions button, .edit-toast button {
   padding: 5px 11px;
   border: 1px solid var(--line);

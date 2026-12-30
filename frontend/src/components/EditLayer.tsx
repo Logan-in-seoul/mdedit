@@ -507,7 +507,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
   };
 
   const actions = session && (
-    <>
+    <div className="edit-foot">
       {error && (
         <div className="edit-error" role="alert">
           {error}
@@ -529,7 +529,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
         </button>
         {session.cell && theirs == null && <span className="edit-hint">Tab 옆 칸</span>}
       </div>
-    </>
+    </div>
   );
 
   return (
