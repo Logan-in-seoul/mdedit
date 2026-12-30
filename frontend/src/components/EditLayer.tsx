@@ -428,6 +428,18 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
     close();
   };
 
+  // 칸 밖을 누른 뒤의 ⌘S도 저장이다
+  useEffect(() => {
+    if (!session) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "s") return;
+      e.preventDefault();
+      void commit();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [session, commit]);
+
   const undo = useCallback(async () => {
     if (!saved?.can) return;
     try {

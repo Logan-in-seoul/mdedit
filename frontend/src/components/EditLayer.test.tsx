@@ -391,3 +391,14 @@ it("목록에서 Enter를 치면 글머리를 이어 준다", () => {
   expect(nextBullet("이어진 글")).toBeNull();
   expect(nextBullet("**굵게** 시작")).toBeNull();
 });
+
+it("칸 밖에서 누른 ⌘S도 한 번 저장한다", async () => {
+  const save = vi.spyOn(api, "saveBlock").mockResolvedValue({ file: content, undo: "t" });
+  render(<Page />);
+  fireEvent.dblClick(screen.getByText("글 하나"));
+  const area = await screen.findByLabelText("문단 고치기");
+  fireEvent.input(area, { target: { value: "글 둘" } });
+  fireEvent.keyDown(document.body, { key: "s", metaKey: true });
+  fireEvent.keyDown(area, { key: "s", metaKey: true });
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+});
