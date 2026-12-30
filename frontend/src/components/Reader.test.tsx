@@ -54,3 +54,15 @@ it("깨진 앞머리를 보이고 그 자리에서 통째로 고친다", async (
   await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ start: 1, end: 4, new: "---\ntitle: 됨\n---" })));
   await waitFor(() => expect(screen.queryByText(/앞머리를 읽지 못해/)).toBeNull());
 });
+
+it("언어를 적은 코드 블록도 그 자리에서 고친다", async () => {
+  const raw = "첫 글\n\n```python\nprice = 3\n```\n\n> ```js\n> let a\n> ```\n\n끝";
+  vi.spyOn(api, "file").mockResolvedValue(file(raw, 1));
+  vi.spyOn(api, "source").mockResolvedValue({ text: raw });
+  const page = render(<Reader path="v://r.md" />);
+  await screen.findByText("첫 글");
+  const pres = page.container.querySelectorAll(".body pre");
+  expect([...pres].map((p) => p.getAttribute("data-line"))).toEqual(["3", "7"]);
+  fireEvent.dblClick(pres[0]);
+  expect(((await screen.findByLabelText("문단 고치기")) as HTMLTextAreaElement).value).toBe("```python\nprice = 3\n```");
+});

@@ -131,6 +131,27 @@ const sanitizeSchema = {
   },
 } as typeof defaultSchema;
 
+/** 색을 입히면 코드 블록이 새 노드로 바뀌며 줄 번호를 잃는다. 앞에서 적어 두었다가 같은 자리에 다시 단다. */
+const keepCodeLines: Plugin<[], Root> = () => (tree, file) => {
+  const at: { parent: Root | Element; index: number; line: unknown }[] = [];
+  const walk = (parent: Root | Element) =>
+    parent.children.forEach((c, index) => {
+      if (c.type !== "element") return;
+      if (c.tagName === "pre" && c.properties?.dataLine) at.push({ parent, index, line: c.properties.dataLine });
+      else walk(c);
+    });
+  walk(tree);
+  file.data.codeLines = at;
+};
+const restoreCodeLines: Plugin<[], Root> = () => (_tree, file) => {
+  for (const { parent, index, line } of file.data.codeLines as { parent: Root | Element; index: number; line: string }[]) {
+    // 색을 입힌 것은 root에 싸여 들어온다
+    const got = parent.children[index] as Root | Element;
+    const pre = got?.type === "root" ? got.children[0] : got;
+    if (pre?.type === "element" && pre.tagName === "pre") pre.properties = { ...pre.properties, dataLine: line };
+  }
+};
+
 const processor = unified()
   .use(remarkParse)
   .use(remarkFrontmatter, ["yaml"])
@@ -142,12 +163,14 @@ const processor = unified()
   .use(rehypeSanitize, sanitizeSchema)
   .use(rehypeCallouts)
   .use(rehypeLineNumbers)
+  .use(keepCodeLines)
   // 듀얼 테마: 라이트는 인라인 color, 다크는 --shiki-dark 변수로 내보내고
   // global.css의 prefers-color-scheme 미디어 쿼리가 전환한다.
   .use(rehypeShikiFromHighlighter, highlighter, {
     themes: { light: "github-light", dark: "github-dark" },
     defaultColor: "light",
   })
+  .use(restoreCodeLines)
   .use(rehypeKatex)
   .use(rehypeTagChips)
   .use(rehypeWikiLinks)
