@@ -115,6 +115,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
     if (!s) return;
     s.host.remove();
     s.el.classList.remove("editing-block", "editing-cell");
+    sessionRef.current = null; // 바로 이어 다른 자리를 열 수 있게 한다
     setSession(null);
     setError(null);
     setTheirs(null);
@@ -200,7 +201,9 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
     (el: HTMLElement, pick?: ReturnType<typeof pickedWord>) => {
       const line = lineOf(el);
       const block = line == null ? null : blockAt(sourceMap(), line);
-      if (block) void open(el, { kind: "block", start: block.start + offset, end: block.end + offset }, { pick });
+      // 열 수 없으면 까닭을 말한다. 두 번 눌렀는데 아무 일이 없으면 고장으로 보인다.
+      if (!block) setSaved({ undo: "", text: "이 부분은 여기서 고칠 수 없습니다. 파일을 다른 편집기로 열어 주세요", can: false });
+      else void open(el, { kind: "block", start: block.start + offset, end: block.end + offset }, { pick });
     },
     [offset, open, sourceMap],
   );
@@ -231,6 +234,17 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
       if (document.body.classList.contains("reading-active") || el.closest(NO_EDIT)) return;
       const top = topBlock(body, el);
       if (!top) return;
+      const now = sessionRef.current;
+      if (now) {
+        // 고친 것이 없으면 닫고 새 자리를 연다. 있으면 쓰던 칸으로 돌아가 먼저 정하게 한다.
+        if ((areaRef.current?.value ?? now.value) !== now.initial || savingRef.current) {
+          areaRef.current?.focus();
+          areaRef.current?.scrollIntoView?.({ block: "nearest" });
+          setError("고치던 글이 있습니다. 저장하거나 취소한 뒤 다른 곳을 고쳐 주세요.");
+          return;
+        }
+        close();
+      }
       const td = el.closest<HTMLTableCellElement>("td, th");
       if (td && openCell(td, pickedWord(td))) return;
       openBlock(top, pickedWord(top));
@@ -247,7 +261,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
       body.removeEventListener("dblclick", onDbl);
       body.removeEventListener("mouseover", onOver);
     };
-  }, [bodyRef, rendered, openBlock, openCell]);
+  }, [bodyRef, rendered, openBlock, openCell, close]);
 
   // 할 일 네모. 그려 준 네모는 누를 수 없게 나오므로 여기서 푼다. 끼워 넣은 다른 문서의 것은 두고 본다.
   useEffect(() => {
@@ -545,6 +559,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
               aria-label={session.cell ? "표 칸 고치기" : "문단 고치기"}
               onInput={(e) => {
                 fit();
+                if (!theirs) setError(null);
                 putDraft(path, session.draft, e.currentTarget.value);
               }}
               onKeyDown={(e) => {

@@ -10,7 +10,7 @@ const body = RAW.split("\n").slice(4).join("\n");
 const content = { path: "v://a.md", body, body_offset: 4, mtime: 1, size: 1, title: null, frontmatter: null } as FileContent;
 const onSaved = vi.fn(async () => {});
 
-function Page() {
+function Page({ extra }: { extra?: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   return (
     <div className="main">
@@ -22,6 +22,7 @@ function Page() {
             <tr data-line="5"><td>1</td><td>2</td></tr>
           </tbody>
         </table>
+        {extra}
       </div>
       <EditLayer path="v://a.md" content={content} rendered="x" bodyRef={ref} onBusy={() => {}} onSaved={onSaved} />
     </div>
@@ -358,4 +359,24 @@ it("할 일 줄의 네모만 뒤집는다", () => {
   expect(toggleTask("  1. [X] 글  ")).toBe("  1. [ ] 글  ");
   expect(toggleTask("> - [ ] 글\r")).toBe("> - [x] 글\r");
   expect(toggleTask("- 글 [ ] 뒤")).toBeNull();
+});
+
+it("고치는 중 다른 곳을 두 번 누르면, 고친 것이 없을 때만 옮겨 간다", async () => {
+  render(<Page />);
+  fireEvent.dblClick(screen.getByText("글 하나"));
+  await screen.findByLabelText("문단 고치기");
+  fireEvent.dblClick(screen.getByText("2"));
+  const cell = (await screen.findByLabelText("표 칸 고치기")) as HTMLTextAreaElement;
+  expect(document.querySelectorAll("textarea")).toHaveLength(1);
+  fireEvent.input(cell, { target: { value: "20" } });
+  fireEvent.dblClick(screen.getByText("글 하나"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("저장하거나 취소한 뒤");
+  expect(cell.value).toBe("20");
+  expect(screen.queryByLabelText("문단 고치기")).toBeNull();
+});
+
+it("줄을 짚을 수 없는 자리는 까닭을 말한다", async () => {
+  render(<Page extra={<section className="footnotes"><p>각주 글</p></section>} />);
+  fireEvent.dblClick(screen.getByText("각주 글"));
+  expect(await screen.findByText(/여기서 고칠 수 없습니다/)).toBeInTheDocument();
 });

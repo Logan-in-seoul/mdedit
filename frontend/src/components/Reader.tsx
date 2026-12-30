@@ -301,6 +301,7 @@ export function Reader({ path, scrollToLine, findQuery, onOpen }: Props) {
         <details className="frontmatter">
           <summary>frontmatter · {Object.keys(content.frontmatter).length}개 항목</summary>
           <pre>{JSON.stringify(content.frontmatter, null, 2)}</pre>
+          <p className="frontmatter-note">여기서는 볼 수만 있습니다.</p>
         </details>
       )}
       <div className="body-wrap">

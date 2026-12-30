@@ -787,6 +787,8 @@ hr {
   color: var(--ink-soft);
 }
 
+.frontmatter-note { margin: 8px 0 2px; font-size: 12px; color: var(--ink-soft); }
+
 .reader .body h1, .reader .body h2, .reader .body h3,
 .reader .body h4, .reader .body h5, .reader .body h6 {
   letter-spacing: var(--heading-tracking);
