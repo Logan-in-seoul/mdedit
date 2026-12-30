@@ -253,7 +253,11 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
       if (sessionRef.current) return;
       const top = topBlock(body, e.target as Element);
       if (!top || top.classList.contains("edit-host") || lineOf(top) == null) return;
-      setHover((h) => (h?.el === top ? h : { el: top, top: top.offsetTop }));
+      // 화면보다 긴 목록이나 표는 보이는 곳에 연필을 둔다
+      const main = body.closest(".main");
+      const above = main ? main.getBoundingClientRect().top + 56 - top.getBoundingClientRect().top : 0;
+      const at = top.offsetTop + Math.max(0, Math.min(above, top.offsetHeight - 28));
+      setHover((h) => (h?.el === top && h.top === at ? h : { el: top, top: at }));
     };
     body.addEventListener("dblclick", onDbl);
     body.addEventListener("mouseover", onOver);
