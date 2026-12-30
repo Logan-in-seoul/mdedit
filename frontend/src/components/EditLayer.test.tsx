@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { api, ApiError, type FileContent } from "../lib/api";
 import { cellSpans, mapSource } from "../lib/blocks";
+import { SaveState } from "./SaveState";
 import { EditLayer, nextBullet, toggleTask } from "./EditLayer";
 
 const RAW = "---\na: 1\n---\n\n글 하나\n\n| 가 | 나 |\n|---|---|\n| 1 | 2 |";
@@ -401,4 +402,21 @@ it("칸 밖에서 누른 ⌘S도 한 번 저장한다", async () => {
   fireEvent.keyDown(document.body, { key: "s", metaKey: true });
   fireEvent.keyDown(area, { key: "s", metaKey: true });
   await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+});
+
+it("저장 안 됨과 저장한 시각을 문서 위에 남긴다", async () => {
+  vi.spyOn(api, "saveBlock").mockResolvedValue({ file: content, undo: "t" });
+  render(<><SaveState path="v://a.md" /><Page /></>);
+  expect(document.querySelector(".save-state")).toBeNull();
+  fireEvent.dblClick(screen.getByText("글 하나"));
+  const area = await screen.findByLabelText("문단 고치기");
+  fireEvent.input(area, { target: { value: "글 둘" } });
+  expect(await screen.findByText("저장 안 됨")).toBeInTheDocument();
+  fireEvent.keyDown(area, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByLabelText("문단 고치기")).toBeNull());
+  expect(screen.getByText("저장 안 됨")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("이어 쓰기"));
+  fireEvent.keyDown(await screen.findByLabelText("문단 고치기"), { key: "Enter", metaKey: true });
+  expect(await screen.findByText(/^\d\d:\d\d 저장됨$/)).toBeInTheDocument();
+  expect(screen.queryByText("저장 안 됨")).toBeNull();
 });

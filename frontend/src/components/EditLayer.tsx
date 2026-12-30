@@ -6,6 +6,7 @@
  */
 import { RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { tellSaveState } from "./SaveState";
 import { api, ApiError, FileContent } from "../lib/api";
 import { blockAt, cellSpans, mapSource, nthIndex, putCell, sameCell, showCell, SourceMap } from "../lib/blocks";
 import { loadDrafts, newDraft, placeOf, putDraft, type Draft, type Target } from "../lib/drafts";
@@ -312,6 +313,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
         if (next == null) return;
         const r = await api.saveBlock({ path, start: at, end: at, base: text, new: next });
         await onSaved(r.file);
+        setSavedAt(new Date());
         setSaved({ undo: r.undo, text: "저장했습니다", can: true });
       } catch (err) {
         const why = err instanceof ApiError ? err.detail : "앱이 꺼졌는지 확인해 주세요";
@@ -329,6 +331,16 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
   }, [bodyRef, rendered, content.body, offset, onBusy, onSaved, path]);
 
   useEffect(() => setHover(null), [rendered]);
+
+  // 저장됐는지를 문서 위에 남긴다. 남은 글이 있으면 저장 안 된 것이다.
+  const [typed, setTyped] = useState(false);
+  const [savedAt, setSavedAt] = useState<Date>();
+  useEffect(() => {
+    if (!session) setTyped(false);
+    else setTyped(session.value !== session.initial);
+  }, [session]);
+  const dirty = typed || drafts.some((d) => d.id !== session?.draft.id);
+  useEffect(() => tellSaveState({ path, dirty, at: savedAt }), [path, dirty, savedAt]);
 
   // 고치기가 끝나면 남아 있는 글을 다시 알린다
   useEffect(() => {
@@ -383,6 +395,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
         putDraft(path, s.draft, null);
         close();
         await onSaved(r.file);
+        setSavedAt(new Date());
         // 고치는 사이 다른 곳도 바뀌었으면 옛 줄 번호의 표가 다른 표일 수 있다. 우리 글만 바뀌었을 때만 옮겨 간다.
         const mine = s.base.split("\n");
         mine.splice(s.start - 1, s.end - s.start + 1, ...next.split("\n"));
@@ -445,6 +458,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
     try {
       const r = await api.undoEdit(path, saved.undo);
       await onSaved(r.file);
+      setSavedAt(new Date());
       setSaved({ undo: "", text: "되돌렸습니다", can: false });
     } catch (e) {
       setSaved({ undo: "", text: e instanceof ApiError ? e.detail : "되돌리지 못했습니다", can: false });
@@ -595,6 +609,7 @@ export function EditLayer({ path, content, rendered, bodyRef, onBusy, onSaved }:
               onInput={(e) => {
                 fit();
                 if (!theirs) setError(null);
+                setTyped(e.currentTarget.value !== session.initial);
                 putDraft(path, session.draft, e.currentTarget.value);
               }}
               onKeyDown={(e) => {

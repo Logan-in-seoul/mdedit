@@ -2276,6 +2276,10 @@ body:has(.outline-sidebar) .find-bar { right: 264px; }
 }
 @media print { .edit-pencil, .edit-toast { display: none; } }
 
+.save-state { padding: 0 6px 0 9px; color: var(--ink-soft); font-size: 12px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.save-state.dirty { color: #b3541e; }
+@media (prefers-color-scheme: dark) { .save-state.dirty { color: #f0a070; } }
+.reader-controls:has(.save-state) { opacity: 1; }
 .reader-controls .doc-star { font-size: 14px; line-height: 1; padding: 4px 8px; }
 .reader-controls .doc-star.on { color: #d49a1f; }
 
